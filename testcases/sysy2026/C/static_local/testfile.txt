@@ -1,0 +1,14 @@
+int record(int delta) {
+    static int calls;
+    static int sum = 3;
+    calls = calls + 1;
+    sum = sum + delta;
+    return sum + calls;
+}
+
+int main() {
+    int a = record(2);
+    int b = record(4);
+    printf("%d %d\n", a, b);
+    return 0;
+}

@@ -1,0 +1,20 @@
+int main() {
+    int i = 0;
+    int count = 0;
+    char tag = 'a';
+    while (i < 3) {
+        i = i + 1;
+        switch (i) {
+            case 1: continue;
+            case 2: count = count + 2;
+            default: count = count + 10;
+        }
+    }
+    switch (tag) {
+        case 'a': count = count + 1;
+        case 'b': count = count + 2; break;
+        default: count = 0;
+    }
+    printf("%d\n", count);
+    return 0;
+}

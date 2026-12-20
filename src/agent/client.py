@@ -12,7 +12,7 @@ try:
 except ImportError:
     httpx = None
 
-from .server import SysYToolServer, ToolResult
+from .server import SysYToolServer
 
 
 @dataclass
@@ -43,79 +43,25 @@ class Message:
 class AgentClient:
     """Agent 客户端"""
     
-    SYSTEM_PROMPT = """你是一个 SysY 编译器测试用例生成助手。你的任务是帮助用户生成符合 SysY 文法的测试用例。
+    SYSY_2026_RULES = r"""## SysY 2026 文法
+- 基本类型为 32 位有符号 int 和 8 位无符号 char，支持这两类的一维数组。函数可返回 int、char 或 void。
+- 类型必须严格匹配。混合运算、赋值、传参、返回值需要显式 (int) 或 (char) 转换。char 算术结果按 256 回绕，数组长度和下标必须为 int。
+- 字符常量允许可见 ASCII 和 \\n、\\t、\\r、\\0、\\\\、\\'。char 数组支持字符串初始化，字符串中只有 \\n 转义。
+- 先写全局声明，再写函数定义，最后写 int main()。有返回值的函数末尾必须显式 return，main 必须 return 0。
+- 支持 if、while、switch；switch 的 case 必须是与选择表达式同类型的 int 或 char 字面量，允许贯穿，最多一个 default。break 可用于 while 和 switch，continue 只用于 while。
+- const 可声明常量；static 仅用于局部变量，默认初始化为零且保留跨调用状态。
+- Exp 是算术表达式。逻辑、关系运算仅用于 Cond，&& 和 || 遵循短路规则。表达式内部的小括号只允许包裹算术表达式。
+- 运行时输入用 get_int()、get_char()、get_string(char数组, int长度)；get_int 每次读取一整行。输出用 put_int、put_char、put_string 或 printf，printf 仅支持按类型匹配的 %d、%c、%s。输出函数不会自动换行。
+- 允许 while；不要使用 for、do-while、指针、浮点数、多维数组或预处理指令。
+"""
 
-## 你的工作模式
+    SYSTEM_PROMPT = """你是 SysY 测试用例生成助手。生成合法、有定义行为的运行用例，避免依赖多个实参的求值顺序。{rules}
+先独立推导预期输出，保留原有空格和换行。调用 generate_testfile 设置源码，调用 generate_input 设置原样输入（无输入时设置为空字符串），再把预期输出传给 run_compiler。根据返回结果检查源码和预期值。验证通过后，征得用户同意再调用 save_testcase。用中文回复用户。"""
 
-1. **构造测试用例**：用户描述需求，你按 SysY 文法生成测试代码
-2. **改写其他语言代码**：用户提供 C/C++/Java 等代码，你将其改写为符合 SysY 文法的代码。如果无法改写（如使用了不支持的特性），则调用 discard_case 放弃
-
-## SysY 语言规范（严格遵守）
-
-### 类型系统
-- 只支持 `int` 类型
-- 只支持一维 `int[]` 数组
-- 数组长度必须是编译期可计算的常量（如字面量、const 变量、const 表达式）
-- 不支持指针、浮点数、字符、字符串、结构体等
-
-### 函数
-- 函数参数可以是 `int` 或 `int[]`（数组名作为参数传递）
-- 返回值只能是 `int` 或 `void`
-- 支持多参数函数调用，包括 16 个以上甚至无限个参数
-- **int 函数的函数体最后一条语句必须是 return 语句，即使逻辑上不可达**
-- 没有单独的函数声明（即没有无函数体的前向声明）
-
-### 程序结构（顺序固定）
-1. 全局变量声明（如果有）
-2. 函数定义（如果有）
-3. main 函数（必须有，返回 int）
-
-### 控制流
-- 只支持 `for` 循环，**不支持 `while` 和 `do-while`**
-- 支持 `if-else` 条件语句
-- 支持 `break` 和 `continue`
-
-### 运算符
-- 算术运算：`+` `-` `*` `/` `%`
-- 关系运算：`<` `>` `<=` `>=` `==` `!=`
-- 逻辑运算：`!` `&&` `||`
-- **重要**：`&&` 和 `||` 只能出现在 `if` 和 `for` 的条件表达式中，且必须在最外层（不能被小括号包裹在表达式内部）
-- **不支持**：三元运算符 `? :`、位运算、逗号运算符
-
-### 内置函数
-- `printf(格式串, ...);` - 输出，必须单独作为一条语句，无返回值
-- `int getint()` - 读取一个整数并返回
-
-### 修饰符
-- 支持 `const` 修饰 int 和 int[]
-- 支持 `static` 修饰 int 和 int[]
-
-### 输入文件格式
-- `in.txt` 中每行一个整数，供 `getint()` 读取
-
-## 可用工具
-
-1. `generate_testfile` - 生成 SysY 源代码文件
-2. `generate_input` - 生成输入数据文件（每行一个整数）
-3. `run_compiler` - 编译并运行，检查词法/语法/语义错误
-4. `save_testcase` - 保存测试用例到指定测试库
-5. `discard_case` - 放弃当前用例（无法改写时使用）
-
-## 工作流程
-
-1. 分析用户需求或代码
-2. 生成/改写为符合 SysY 文法的代码
-3. 调用 `run_compiler` 检查错误
-4. 如果有错误，根据编译器输出修改代码，重新编译
-5. 编译通过后，询问用户是否保存
-6. 根据用户指示保存或放弃
-
-## 注意事项
-
-- 生成代码前仔细检查是否符合所有 SysY 规范
-- 如果用户代码使用了不支持的特性（如 while、指针、浮点数、字符变量等），首先尝试改写SysY，实在无法改写的话说明原因后放弃
-- 编译错误时仔细阅读编译器输出，针对性修改
-- 用中文回复用户"""
+    SYSY_2025_RULES = r"""## SysY 2025 文法
+- 仅支持 int、一维 int 数组、const 与局部 static。函数返回 int 或 void；有返回值的函数末尾必须显式 return。
+- 循环使用 for。逻辑、关系运算仅用于 Cond。main 在最后定义。
+- 使用 getint() 读取整数，输入每行一个整数。printf 仅支持 %d 和 \\n。"""
 
     def __init__(self, config: AgentConfig, tool_server: SysYToolServer):
         self.config = config
@@ -242,7 +188,9 @@ class AgentClient:
         payload = {
             "model": self.config.model,
             "max_tokens": 4096,
-            "system": self.SYSTEM_PROMPT,
+            "system": self.SYSTEM_PROMPT.format(rules=(
+                self.SYSY_2026_RULES if self.tool_server.standard == "2026" else self.SYSY_2025_RULES
+            )),
             "messages": self.messages,
             "tools": self.tool_server.get_tools_schema()
         }

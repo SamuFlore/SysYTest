@@ -4,12 +4,13 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from datetime import datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import Optional, TYPE_CHECKING
 
 from .base import BaseTab
 from .theme import COLORS, create_styled_text
 from .widgets import IconButton
-from ..discovery import TestDiscovery
+from ..discovery import SYSY_2026_SUITE, TestDiscovery
 
 if TYPE_CHECKING:
     from .app import TestApp
@@ -158,8 +159,21 @@ class EditorTab(BaseTab):
         input_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         
         # 提示
-        ttk.Label(input_frame, text="💡 每行一个整数", 
+        ttk.Label(input_frame, text="整数输入每行一个，可混用字符或字符串",
                   style='Status.TLabel').pack(anchor=tk.W, pady=(6, 0))
+
+        output_frame = ttk.Frame(paned)
+        paned.add(output_frame, weight=1)
+        self.answer_kind = ttk.Combobox(
+            output_frame, state="readonly",
+            values=("标准输出 (ans.txt)", "错误诊断 (error.txt)", "g++ 对拍"),
+        )
+        self.answer_kind.current(0)
+        self.answer_kind.pack(fill=tk.X, pady=(0, 6))
+        self.answer_text = create_styled_text(
+            output_frame, font=(self.config.gui.get_font(), self.config.gui.font_size), wrap=tk.NONE,
+        )
+        self.answer_text.pack(fill=tk.BOTH, expand=True)
         
         # 初始化行号
         self._update_line_numbers()
@@ -217,12 +231,20 @@ class EditorTab(BaseTab):
     def refresh_libs(self, set_default: bool = False):
         """刷新测试库列表"""
         testcases_dir = self.test_dir / "testcases"
-        libs = TestDiscovery.discover_test_libs(testcases_dir)
+        standard = self.app.standard.get()
+        libs = TestDiscovery.discover_test_libs(testcases_dir, standard)
         
         lib_names = [str(lib.relative_to(testcases_dir)) for lib in libs]
         
         # 生成基于当前时间的默认目录名
         default_name = datetime.now().strftime("%Y%m%d_%H%M")
+        if standard == "2026":
+            default_name = f"{SYSY_2026_SUITE}/{default_name}"
+            self.answer_kind.configure(values=("标准输出 (ans.txt)", "错误诊断 (error.txt)"))
+        else:
+            self.answer_kind.configure(values=("标准输出 (ans.txt)", "错误诊断 (error.txt)", "g++ 对拍"))
+        if set_default:
+            self.answer_kind.current(0 if standard == "2026" else 2)
         if default_name not in lib_names:
             lib_names.insert(0, default_name)
         
@@ -237,8 +259,9 @@ class EditorTab(BaseTab):
                                        parent=self.parent)
         if not name:
             return
-        
-        new_dir = self.test_dir / "testcases" / name
+        new_dir = self._library_path(name)
+        if new_dir is None:
+            return
         if new_dir.exists():
             messagebox.showerror("错误", f"测试库 '{name}' 已存在")
             return
@@ -246,8 +269,27 @@ class EditorTab(BaseTab):
         new_dir.mkdir(parents=True)
         self.refresh_libs()
         self.app.test_tab.refresh_lists()
-        self.editor_dir_combo.set(name)
+        self.editor_dir_combo.set(new_dir.relative_to(self.test_dir / "testcases").as_posix())
         self.editor_status_var.set(f"✓ 已创建: {name}")
+
+    def _library_path(self, name: str) -> Optional[Path]:
+        root = self.test_dir / "testcases"
+        suite_2026 = root / SYSY_2026_SUITE
+        relative = Path(name)
+        if self.app.standard.get() == "2026":
+            if relative.parts[:1] != (SYSY_2026_SUITE,):
+                relative = Path(SYSY_2026_SUITE) / relative
+            library = (root / relative).resolve()
+            valid = library == suite_2026 or suite_2026 in library.parents
+        else:
+            library = (root / relative).resolve()
+            valid = (library == root or root in library.parents) and suite_2026 not in (
+                library, *library.parents
+            )
+        if valid:
+            return library
+        messagebox.showerror("错误", "测试库必须位于当前文法版本的目录中")
+        return None
     
     def _auto_number(self):
         """自动获取下一个编号"""
@@ -256,7 +298,9 @@ class EditorTab(BaseTab):
             messagebox.showwarning("提示", "请先选择测试库")
             return
         
-        lib_path = self.test_dir / "testcases" / lib_name
+        lib_path = self._library_path(lib_name)
+        if lib_path is None:
+            return
         next_num = TestDiscovery.get_next_testfile_number(lib_path)
         self.editor_num_var.set(str(next_num))
         self.editor_status_var.set(f"下一个编号: {next_num}")
@@ -278,8 +322,16 @@ class EditorTab(BaseTab):
         if not code:
             messagebox.showwarning("提示", "请输入源代码")
             return False
+
+        answer_kind = self.answer_kind.current()
+        answer = self.answer_text.get("1.0", "end-1c")
+        if answer_kind == 1 and not answer.strip():
+            messagebox.showwarning("提示", "请输入预期的错误行号和类别码")
+            return False
         
-        lib_path = self.test_dir / "testcases" / lib_name
+        lib_path = self._library_path(lib_name)
+        if lib_path is None:
+            return False
         lib_path.mkdir(parents=True, exist_ok=True)
 
         case_dir = lib_path / f"testcase{num}"
@@ -291,7 +343,7 @@ class EditorTab(BaseTab):
             f.write(code)
 
         # 保存 in.txt（可选）
-        input_data = self.input_text.get(1.0, tk.END).rstrip()
+        input_data = self.input_text.get("1.0", "end-1c")
         input_path = case_dir / "in.txt"
         if input_data:
             with open(input_path, "w", encoding="utf-8", newline="\n") as f:
@@ -299,6 +351,14 @@ class EditorTab(BaseTab):
         else:
             if input_path.exists():
                 input_path.unlink()
+
+        for index, filename in enumerate(("ans.txt", "error.txt")):
+            path = case_dir / filename
+            if answer_kind == index:
+                with path.open("w", encoding="utf-8", newline="\n") as file:
+                    file.write(answer)
+            elif path.is_file():
+                path.unlink()
 
         self.editor_status_var.set(f"✓ 已保存: {lib_name}/testcase{num}/testfile.txt")
         self.app.test_tab.refresh_lists()
@@ -319,5 +379,6 @@ class EditorTab(BaseTab):
         """清空编辑器"""
         self.code_text.delete(1.0, tk.END)
         self.input_text.delete(1.0, tk.END)
+        self.answer_text.delete(1.0, tk.END)
         self._update_line_numbers()
         self._update_char_count()

@@ -27,6 +27,7 @@ class TestResult:
     compile_time_ms: Optional[int] = None
     cycle: Optional[int] = None
     cycle_breakdown: Optional[str] = None
+    show_whitespace: bool = False
     
     @property
     def passed(self) -> bool:

@@ -7,6 +7,9 @@ from typing import List, Optional
 from .models import TestCase
 
 
+SYSY_2026_SUITE = "sysy2026"
+
+
 class TestDiscovery:
     """测试用例发现器"""
 
@@ -54,7 +57,11 @@ class TestDiscovery:
                 return
             try:
                 children = sorted(
-                    (p for p in current.iterdir() if p.is_dir() and not p.name.startswith(".")),
+                    (
+                        p for p in current.iterdir()
+                        if p.is_dir() and not p.name.startswith(".")
+                        and not (p == root_dir / SYSY_2026_SUITE and root_dir.name == "testcases")
+                    ),
                     key=lambda p: TestDiscovery._natural_key(p.name),
                 )
             except PermissionError:
@@ -121,14 +128,19 @@ class TestDiscovery:
         return cases
     
     @staticmethod
-    def discover_test_libs(testcases_dir: Path) -> List[Path]:
+    def discover_test_libs(testcases_dir: Path, standard: Optional[str] = None) -> List[Path]:
         """
         发现可供选择的测试库（suite）目录。
+
+        2026 用例从 sysy2026 子目录发现，2025 用例从其他目录发现。
 
         规则：
         - 默认列出 `testcases/` 下的一级子目录（若其子树内存在用例目录）
         - 若 `testcases/` 目录本身直接包含用例（或其本身就是用例目录），也会将其作为一个库返回
         """
+        if standard == "2026":
+            testcases_dir = testcases_dir / SYSY_2026_SUITE
+
         libs: List[Path] = []
         if not testcases_dir.exists():
             return libs
@@ -149,7 +161,10 @@ class TestDiscovery:
             (p for p in testcases_dir.iterdir() if p.is_dir() and not p.name.startswith(".")),
             key=lambda p: TestDiscovery._natural_key(p.name),
         ):
-            if TestDiscovery._has_case_in_subtree(child):
+            if standard == "2025" and child.name == SYSY_2026_SUITE:
+                continue
+            # 直接用例已经归入根测试库。
+            if not TestDiscovery._is_case_dir(child) and TestDiscovery._has_case_in_subtree(child):
                 libs.append(child)
 
         return libs

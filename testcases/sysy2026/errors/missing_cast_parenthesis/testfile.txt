@@ -1,0 +1,5 @@
+int main() {
+    char letter = 'a';
+    int value = (int letter;
+    return 0;
+}

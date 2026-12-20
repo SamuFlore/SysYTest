@@ -3,6 +3,7 @@
 """
 import os
 import shlex
+import shutil
 import yaml
 from pathlib import Path
 from dataclasses import dataclass, field
@@ -40,6 +41,8 @@ class ToolsConfig:
     # JVM 参数（用于运行 Compiler.jar / Mars.jar）。
     # 推荐：["-XX:ActiveProcessorCount=1", "-XX:+UseSerialGC"]
     java_options: List[str] = field(default_factory=list)
+    clang_path: str = ""
+    llvm_runtime: str = "tools/libsysy.ll"
     
     def _normalize(self, value) -> str:
         if value is None:
@@ -51,11 +54,14 @@ class ToolsConfig:
             return ""
         return value
     
-    def get_java(self) -> str:
+    def _get_jdk_tool(self, name: str) -> str:
         jdk_home = self._normalize(self.jdk_home)
         if jdk_home:
-            return str(Path(jdk_home) / "bin" / "java")
-        return "java"
+            return str(Path(jdk_home) / "bin" / name)
+        return shutil.which(name) or name
+
+    def get_java(self) -> str:
+        return self._get_jdk_tool("java")
 
     def get_java_options(self) -> List[str]:
         raw = self.java_options
@@ -81,16 +87,10 @@ class ToolsConfig:
         return [str(raw).strip()] if str(raw).strip() else []
     
     def get_javac(self) -> str:
-        jdk_home = self._normalize(self.jdk_home)
-        if jdk_home:
-            return str(Path(jdk_home) / "bin" / "javac")
-        return "javac"
+        return self._get_jdk_tool("javac")
     
     def get_jar(self) -> str:
-        jdk_home = self._normalize(self.jdk_home)
-        if jdk_home:
-            return str(Path(jdk_home) / "bin" / "jar")
-        return "jar"
+        return self._get_jdk_tool("jar")
     
     def get_gcc(self) -> str:
         gcc_path = self._normalize(self.gcc_path)
@@ -99,6 +99,9 @@ class ToolsConfig:
     def get_cmake(self) -> str:
         cmake_path = self._normalize(self.cmake_path)
         return cmake_path if cmake_path else "cmake"
+
+    def get_clang(self) -> str:
+        return self._normalize(self.clang_path) or "clang"
 
 
 @dataclass
@@ -217,6 +220,8 @@ class Config:
             gcc_path=tools_data.get('gcc_path', ''),
             cmake_path=tools_data.get('cmake_path', ''),
             java_options=java_options,
+            clang_path=tools_data.get('clang_path', ''),
+            llvm_runtime=tools_data.get('llvm_runtime', 'tools/libsysy.ll'),
         )
         
         return cls(

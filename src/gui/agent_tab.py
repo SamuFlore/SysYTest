@@ -7,14 +7,16 @@ import asyncio
 import threading
 import queue
 import json
-from pathlib import Path
 from typing import TYPE_CHECKING, Optional
+from zipfile import BadZipFile
 
 from .base import BaseTab
 from .theme import COLORS, create_styled_text
 from .widgets import IconButton
 from ..agent.server import SysYToolServer
 from ..agent.client import AgentClient, AgentConfig, Message
+from ..tester import CompilerTester
+from ..zip_compilers import extract_zip_instance
 
 if TYPE_CHECKING:
     from .app import TestApp
@@ -235,16 +237,10 @@ class AgentTab(BaseTab):
         if not message:
             return
         
-        # 清空输入框
-        self.input_text.delete(1.0, tk.END)
-        
-        # 初始化
-        self._init_agent()
-        
-        if not self.agent_client:
+        if not self._init_agent():
             return
-        
-        # 开始运行
+        self.input_text.delete(1.0, tk.END)
+
         self.is_running = True
         self.send_btn.configure(state=tk.DISABLED)
         self.stop_btn.configure(state=tk.NORMAL)
@@ -267,48 +263,41 @@ class AgentTab(BaseTab):
         
         threading.Thread(target=run_agent, daemon=True).start()
     
-    def _init_agent(self):
-        """初始化 Agent"""
-        # 检查配置
+    def _init_agent(self) -> bool:
+        """连接测试页所选的编译器。"""
         if not self.api_key_var.get():
             messagebox.showerror("错误", "请先配置 API Key")
-            return
-        
-        # 创建配置
+            return False
+
+        selected = self.app.test_tab._get_selected_instances()
+        if len(selected) != 1:
+            messagebox.showerror("错误", "请在测试运行页选择一个已构建的编译器")
+            return False
+        instance = selected[0]
+        try:
+            project = extract_zip_instance(instance, self.test_dir / ".tmp" / "zip_sources")
+            tester = CompilerTester(project, self.test_dir, instance_name=instance.name)
+        except (OSError, ValueError, BadZipFile) as error:
+            messagebox.showerror("错误", f"无法加载编译器: {error}")
+            return False
+        if not tester.is_compiler_ready():
+            messagebox.showerror("错误", "请在测试运行页先构建所选编译器")
+            return False
+
         self.agent_config = AgentConfig(
             base_url=self.base_url_var.get(),
             api_key=self.api_key_var.get(),
-            model=self.model_var.get()
+            model=self.model_var.get(),
         )
-        
-        # 创建工具服务器（只在不存在时创建，保持状态）
-        if not self.tool_server:
-            compiler_jar = self.test_dir / ".tmp" / "Compiler.jar"
-            
-            # Mars.jar 路径（从配置读取，支持相对路径）
-            mars_path = Path(self.config.mars_jar)
-            if not mars_path.is_absolute():
-                mars_path = (self.test_dir / mars_path).resolve()
-            
-            java_cmd = self.config.tools.get_java()
-            gcc_cmd = self.config.tools.get_gcc()
-            
-            self.tool_server = SysYToolServer(
-                test_dir=self.test_dir,
-                compiler_jar=compiler_jar,
-                mars_jar=mars_path,
-                java_cmd=java_cmd,
-                gcc_cmd=gcc_cmd,
-                c_header=self.config.c_header
-            )
-        
-        # 创建客户端（如果不存在或配置变化）
-        if not self.agent_client:
+        standard = self.app.standard.get()
+        if (self.tool_server is None or self.tool_server.tester.project_dir != tester.project_dir
+                or self.tool_server.standard != standard):
+            self.tool_server = SysYToolServer(tester, standard)
             self.agent_client = AgentClient(self.agent_config, self.tool_server)
         else:
             self.agent_client.config = self.agent_config
-            self.agent_client.tool_server = self.tool_server
-    
+        return True
+
     def _on_agent_message(self, msg: Message):
         """Agent 消息回调"""
         self.message_queue.put(("message", msg))

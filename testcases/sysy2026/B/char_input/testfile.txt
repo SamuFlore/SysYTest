@@ -1,0 +1,7 @@
+int main() {
+    char c = get_char();
+    put_char('[');
+    put_char(c);
+    put_char(']');
+    return 0;
+}

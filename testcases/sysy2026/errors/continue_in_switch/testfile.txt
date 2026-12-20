@@ -1,0 +1,6 @@
+int main() {
+    switch (0) {
+        default: continue;
+    }
+    return 0;
+}

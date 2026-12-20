@@ -1,0 +1,17 @@
+const char banner[5] = "ok";
+
+void print_line(char data[]) {
+    printf("%s\n", data);
+    return;
+}
+
+int main() {
+    char word[5] = "hi";
+    char prefix[2] = "ABC";
+    put_char(banner[0]);
+    put_char(banner[1]);
+    put_char('\n');
+    print_line(word);
+    printf("%c%c %d\n", prefix[0], prefix[1], (int)word[4]);
+    return 0;
+}

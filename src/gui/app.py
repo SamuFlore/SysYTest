@@ -16,7 +16,7 @@ from .agent_tab import AgentTab
 class TestApp:
     """测试应用GUI - 现代化设计"""
     
-    def __init__(self):
+    def __init__(self, standard: str = "2026"):
         self.config = get_config()
         self.root = tk.Tk()
         self.root.title("SysY 编译器测试框架")
@@ -35,6 +35,7 @@ class TestApp:
         # 共享状态
         self.test_dir = Path(__file__).parent.parent.parent.resolve()
         self.zip_dir: Optional[Path] = None
+        self.standard = tk.StringVar(master=self.root, value=standard)
         
         # 标签页引用
         self.test_tab: Optional[TestTab] = None
@@ -171,7 +172,7 @@ class TestApp:
         self.root.mainloop()
 
 
-def run_gui():
+def run_gui(standard: str = "2026"):
     """启动GUI"""
-    app = TestApp()
+    app = TestApp(standard)
     app.run()

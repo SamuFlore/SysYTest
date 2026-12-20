@@ -1,0 +1,19 @@
+int calls = 0;
+
+int tick() {
+    calls = calls + 1;
+    return calls;
+}
+
+int main() {
+    if (0 && tick()) {
+        calls = 99;
+    }
+    if (1 || tick()) {
+        ;
+    }
+    if (tick() && tick()) {
+        put_int(calls);
+    }
+    return 0;
+}

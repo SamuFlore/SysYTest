@@ -1,0 +1,7 @@
+int main() {
+    char buffer[6] = "xxxx";
+    get_string(buffer, 6);
+    put_string(buffer);
+    printf("%d\n", (int)buffer[4]);
+    return 0;
+}

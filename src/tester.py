@@ -14,11 +14,16 @@ import threading
 import time
 
 from .config import get_config
+from .discovery import SYSY_2026_SUITE
 from .models import TestCase, TestResult, TestStatus
 from .utils import read_file_safe, compare_outputs
 
 
 SUPPORTED_LANGUAGES = {"java", "c", "cpp"}
+OBJECT_CODE_FILES = {
+    "mips": ("mips.txt",),
+    "llvm": ("llvm_ir.txt", "llvm_ir.ll"),
+}
 
 # 指令类型显示顺序
 _CYCLE_BREAKDOWN_ORDER = ["Division", "Multiply", "Jump/Branch", "Memory", "Others"]
@@ -115,7 +120,9 @@ class CompilerTester:
                 with open(config_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 lang = data.get("programming language", "java").lower()
-                obj_code = data.get("object code", "mips").lower()
+                obj_code = data.get("object code", "mips").strip().lower()
+                if obj_code in ("llvm ir", "llvm_ir", "llvm-ir"):
+                    obj_code = "llvm"
                 return CompilerConfig(language=lang, object_code=obj_code)
             except Exception as e:
                 print(f"读取config.json失败: {e}，使用默认Java")
@@ -155,6 +162,8 @@ class CompilerTester:
         lang = self.compiler_config.language
         if lang not in SUPPORTED_LANGUAGES:
             return False, f"不支持的编程语言: {lang}，仅支持: {', '.join(SUPPORTED_LANGUAGES)}"
+        if self.compiler_config.object_code not in OBJECT_CODE_FILES:
+            return False, f"不支持的目标代码: {self.compiler_config.object_code}，仅支持 MIPS 和 LLVM IR"
         
         if lang == "java":
             return self.compile_java_project()
@@ -482,19 +491,22 @@ class CompilerTester:
         except Exception as e:
             return False, str(e)
 
-    def _run_compiler(self, source_file: Path, worker_dir: Path) -> Tuple[bool, str]:
-        """运行编译器生成MIPS代码"""
+    def _run_compiler(
+        self, source_file: Path, worker_dir: Path, diagnostics_only: bool
+    ) -> Tuple[bool, str]:
+        """运行编译器，生成目标代码或错误诊断。"""
         testfile_path = worker_dir / "testfile.txt"
-        mips_path = worker_dir / "mips.txt"
+        diagnostics = worker_dir / "error.txt"
+        artifacts = [worker_dir / name for names in OBJECT_CODE_FILES.values() for name in names]
         
         # 写入 testfile.txt
         content = read_file_safe(source_file)
         with open(testfile_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
         
-        # 清理旧的 mips.txt
-        if mips_path.exists():
-            mips_path.unlink()
+        for path in [diagnostics, *artifacts]:
+            if path.exists():
+                path.unlink()
         
         # 根据语言选择运行方式
         lang = self.compiler_config.language
@@ -514,10 +526,19 @@ class CompilerTester:
                 cmd, capture_output=True, text=True, errors="replace",
                 timeout=self.config.timeout.compile, cwd=str(worker_dir)
             )
+            if diagnostics_only and result.returncode >= 0 and (
+                result.returncode == 0 or diagnostics.is_file()
+            ):
+                return True, ""
             if result.returncode != 0:
                 return False, f"编译器错误:\n{result.stderr}\n{result.stdout}"
-            if not mips_path.exists():
-                return False, "编译器未生成mips.txt"
+            if diagnostics.is_file() and read_file_safe(diagnostics).strip():
+                return False, f"编译器报告错误:\n{read_file_safe(diagnostics)}"
+            target_files = OBJECT_CODE_FILES.get(self.compiler_config.object_code, ())
+            if not target_files:
+                return False, f"不支持的目标代码: {self.compiler_config.object_code}"
+            if not any((worker_dir / name).is_file() for name in target_files):
+                return False, f"编译器未生成目标文件: {' / '.join(target_files)}"
             return True, ""
         except subprocess.TimeoutExpired:
             return False, "编译超时"
@@ -570,11 +591,16 @@ class CompilerTester:
 
         return int(final_cycle), breakdown
      
-    def _run_mars(self, input_file: Optional[Path], worker_dir: Path) -> Tuple[Optional[str], str]:
+    def _run_mars(
+        self, input_file: Optional[Path], worker_dir: Path, exact_output: bool = False
+    ) -> Tuple[Optional[str], str]:
         """运行Mars模拟器"""
         mips_path = worker_dir / "mips.txt"
         tools = self.config.tools
         cmd = [tools.get_java()] + tools.get_java_options() + ["-jar", str(self.mars_jar), "nc", str(mips_path)]
+        if exact_output:
+            cmd[-1:-1] = ["me", "ae1", "se1"]
+            return self._run_target(cmd, input_file, worker_dir, self.config.timeout.mars, "Mars")
         
         input_data = ""
         if input_file and input_file.exists():
@@ -590,6 +616,59 @@ class CompilerTester:
             return None, "Mars执行超时"
         except Exception as e:
             return None, str(e)
+
+    def _run_llvm(self, input_file: Optional[Path], worker_dir: Path) -> Tuple[Optional[str], str]:
+        tools = self.config.tools
+        runtime = Path(tools.llvm_runtime or "tools/libsysy.ll")
+        if not runtime.is_absolute():
+            runtime = self.test_dir / runtime
+        if not runtime.is_file():
+            return None, f"找不到 LLVM 运行时: {runtime}，请配置 tools.llvm_runtime"
+
+        ir_file = next(
+            worker_dir / name for name in OBJECT_CODE_FILES["llvm"] if (worker_dir / name).is_file()
+        )
+        executable = worker_dir / ("sysy_program.exe" if os.name == "nt" else "sysy_program")
+        try:
+            if ir_file.suffix == ".txt":
+                ir_path = worker_dir / "sysy_program.ll"
+                shutil.copyfile(ir_file, ir_path)
+                ir_file = ir_path
+            command = [tools.get_clang(), str(ir_file), str(runtime), "-o", str(executable)]
+            result = subprocess.run(
+                command, capture_output=True, text=True, errors="replace",
+                timeout=self.config.timeout.gcc_compile, cwd=worker_dir,
+            )
+        except subprocess.TimeoutExpired:
+            return None, "LLVM IR 编译和链接超时"
+        except FileNotFoundError:
+            return None, f"找不到 Clang: {tools.get_clang()}，请配置 tools.clang_path"
+        except OSError as e:
+            return None, str(e)
+        if result.returncode != 0:
+            return None, f"LLVM IR 编译和链接失败:\n{result.stderr or result.stdout}"
+        return self._run_target(
+            [str(executable)], input_file, worker_dir, self.config.timeout.gcc_run, "LLVM 程序"
+        )
+
+    @staticmethod
+    def _run_target(
+        command: List[str], input_file: Optional[Path], worker_dir: Path, timeout: int, label: str
+    ) -> Tuple[Optional[str], str]:
+        try:
+            stdin = input_file.read_bytes() if input_file and input_file.is_file() else b""
+            result = subprocess.run(
+                command, input=stdin, capture_output=True, timeout=timeout, cwd=worker_dir,
+            )
+        except subprocess.TimeoutExpired:
+            return None, f"{label} 执行超时"
+        except OSError as e:
+            return None, str(e)
+        stdout = result.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
+        if result.returncode != 0:
+            stderr = result.stderr.decode("utf-8", errors="replace")
+            return None, f"{label} 退出码 {result.returncode}:\n{stderr or stdout}"
+        return stdout, ""
     
     def _run_gcc(self, source_file: Path, input_file: Optional[Path], worker_dir: Path) -> Tuple[Optional[str], str]:
         """使用g++编译运行获取期望结果"""
@@ -644,7 +723,7 @@ class CompilerTester:
                     except:
                         pass
 
-    def _is_compiler_ready(self) -> bool:
+    def is_compiler_ready(self) -> bool:
         """检查编译器是否已编译"""
         lang = self.compiler_config.language
         if lang == "java":
@@ -666,31 +745,41 @@ class CompilerTester:
         input_file: Optional[Path] = None,
         expected_output_file: Optional[Path] = None,
         worker_id: int = 0,
+        *,
+        standard: Optional[str] = None,
     ) -> TestResult:
-        """测试单个用例
-
-        期望输出策略：
-        - 若用例目录提供 `ans.txt`（expected_output_file），优先使用
-        - 否则回退到 g++ 编译运行对拍
-        """
+        """评测目标代码或诊断，2026 运行用例使用显式答案。"""
         if not testfile.exists():
             return TestResult(TestStatus.SKIPPED, f"找不到测试文件: {testfile}")
         
         # 检查编译器是否已编译
-        if not self._is_compiler_ready():
+        if not self.is_compiler_ready():
             return TestResult(TestStatus.SKIPPED, "请先编译项目")
         
-        # 获取工作目录
+        if standard is None:
+            suite_2026 = self.test_dir / "testcases" / SYSY_2026_SUITE
+            standard = "2026" if suite_2026 in testfile.resolve().parents else "2025"
+        exact_output = standard == "2026"
+        error_answer = testfile.with_name("error.txt")
+        diagnostics_only = error_answer.is_file()
+        compile_only = self._is_compile_only_case(testfile)
+        if exact_output and not (diagnostics_only or compile_only):
+            if not expected_output_file or not expected_output_file.is_file():
+                return TestResult(TestStatus.SKIPPED, "2026 运行用例缺少 ans.txt")
+
         worker_dir = self._get_worker_dir(worker_id)
         
         # 1. 编译
         compile_start = time.monotonic()
-        success, msg = self._run_compiler(testfile, worker_dir)
+        success, msg = self._run_compiler(testfile, worker_dir, diagnostics_only)
         compile_time_ms = int((time.monotonic() - compile_start) * 1000)
         if not success:
             return TestResult(TestStatus.COMPILE_ERROR, msg, compile_time_ms=compile_time_ms)
 
-        if self._is_compile_only_case(testfile):
+        if diagnostics_only:
+            return self._check_diagnostics(error_answer, worker_dir, compile_time_ms)
+
+        if compile_only:
             return TestResult(TestStatus.PASSED, "compile-only", compile_time_ms=compile_time_ms)
 
         # 清理旧的统计文件，避免误读上一次结果
@@ -698,13 +787,17 @@ class CompilerTester:
         if stats_path.exists():
             stats_path.unlink()
         
-        # 2. 运行Mars
-        mars_out, mars_err = self._run_mars(input_file, worker_dir)
-        cycle, cycle_breakdown = self._read_instruction_statistics(worker_dir)
-        if mars_out is None:
+        # 2. 运行目标程序
+        if self.compiler_config.object_code == "llvm":
+            actual_output, runtime_error = self._run_llvm(input_file, worker_dir)
+            cycle, cycle_breakdown = None, None
+        else:
+            actual_output, runtime_error = self._run_mars(input_file, worker_dir, exact_output)
+            cycle, cycle_breakdown = self._read_instruction_statistics(worker_dir)
+        if actual_output is None:
             return TestResult(
                 TestStatus.RUNTIME_ERROR,
-                f"Mars运行失败: {mars_err}",
+                runtime_error,
                 compile_time_ms=compile_time_ms,
                 cycle=cycle,
                 cycle_breakdown=cycle_breakdown,
@@ -714,7 +807,13 @@ class CompilerTester:
         expected_out: Optional[str] = None
         expected_err: str = ""
         if expected_output_file and expected_output_file.exists():
-            expected_out = read_file_safe(expected_output_file)
+            if exact_output:
+                try:
+                    expected_out = expected_output_file.read_bytes().decode("utf-8").replace("\r\n", "\n")
+                except (OSError, UnicodeError) as error:
+                    return TestResult(TestStatus.SKIPPED, f"无法读取 UTF-8 答案: {error}")
+            else:
+                expected_out = read_file_safe(expected_output_file)
         else:
             expected_out, expected_err = self._run_gcc(testfile, input_file, worker_dir)
 
@@ -728,7 +827,8 @@ class CompilerTester:
             )
         
         # 4. 比较结果
-        if compare_outputs(mars_out, expected_out):
+        matches = actual_output == expected_out if exact_output else compare_outputs(actual_output, expected_out)
+        if matches:
             return TestResult(
                 TestStatus.PASSED,
                 compile_time_ms=compile_time_ms,
@@ -738,11 +838,34 @@ class CompilerTester:
         else:
             return TestResult(
                 TestStatus.FAILED, "输出不匹配",
-                actual_output=mars_out, expected_output=expected_out,
+                actual_output=actual_output, expected_output=expected_out,
                 compile_time_ms=compile_time_ms,
                 cycle=cycle,
                 cycle_breakdown=cycle_breakdown,
+                show_whitespace=exact_output,
             )
+
+    @staticmethod
+    def _check_diagnostics(expected_file: Path, worker_dir: Path, compile_time_ms: int) -> TestResult:
+        expected = read_file_safe(expected_file)
+        actual_file = worker_dir / "error.txt"
+        actual = read_file_safe(actual_file) if actual_file.is_file() else ""
+        outputs = {
+            "actual_output": actual,
+            "expected_output": expected,
+            "compile_time_ms": compile_time_ms,
+            "show_whitespace": True,
+        }
+        if not expected.strip():
+            return TestResult(TestStatus.SKIPPED, "用例的 error.txt 没有预期诊断", **outputs)
+        if not actual_file.is_file():
+            return TestResult(TestStatus.FAILED, "编译器未生成 error.txt", **outputs)
+        for names in OBJECT_CODE_FILES.values():
+            if any((worker_dir / name).is_file() and (worker_dir / name).stat().st_size for name in names):
+                return TestResult(TestStatus.FAILED, "错误用例生成了目标代码", **outputs)
+        if actual.splitlines() != expected.splitlines():
+            return TestResult(TestStatus.FAILED, "错误行号或类别码不匹配", **outputs)
+        return TestResult(TestStatus.PASSED, "错误诊断匹配", compile_time_ms=compile_time_ms)
     
     def test_parallel(
         self,
@@ -767,7 +890,7 @@ class CompilerTester:
         """
         import time
         
-        if not self._is_compiler_ready():
+        if not self.is_compiler_ready():
             return [(c, TestResult(TestStatus.SKIPPED, "请先编译项目")) for c in cases]
         
         results = []

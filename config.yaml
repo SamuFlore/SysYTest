@@ -11,6 +11,8 @@ tools:
   jdk_home: ""       # JDK安装目录，如 "C:/Program Files/Java/jdk-17"
   gcc_path: ""       # gcc/g++可执行文件路径
   cmake_path: "C:/Program Files/CMake/bin/cmake.exe"     # Cmake 安装路径，如 "C:/Program Files/CMake/bin/cmake.exe"
+  clang_path: ""     # 留空使用 PATH 中的 clang
+  llvm_runtime: "tools/libsysy.ll"  # 课程 libsysy.zip 中的 LLVM 运行时
   # JVM 参数（用于运行 Compiler.jar / Mars.jar），可按机器资源调整。
   # 说明：评测会启动大量短生命周期 JVM；限制其线程数/GC 可显著提升并发吞吐。
   java_options:

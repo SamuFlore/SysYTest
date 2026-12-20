@@ -120,6 +120,16 @@ class TestTab(BaseTab, OutputMixin):
         """测试选择区"""
         select_frame = ttk.Frame(parent)
         select_frame.pack(fill=tk.BOTH, expand=True)
+
+        standard_frame = ttk.Frame(select_frame)
+        standard_frame.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(standard_frame, text="文法版本").pack(side=tk.LEFT)
+        standard_combo = ttk.Combobox(
+            standard_frame, textvariable=self.app.standard,
+            values=("2026", "2025"), state="readonly", width=8,
+        )
+        standard_combo.pack(side=tk.LEFT, padx=8)
+        standard_combo.bind("<<ComboboxSelected>>", self._change_standard)
         
         # 左侧：测试库列表
         left_frame = ttk.Frame(select_frame)
@@ -369,9 +379,11 @@ class TestTab(BaseTab, OutputMixin):
         """刷新测试库列表"""
         self.lib_listbox.delete(0, tk.END)
         self.case_listbox.delete(0, tk.END)
+        self.current_lib_path = None
+        self.case_count_label.configure(text="0 个用例")
         
         testcases_dir = self.test_dir / "testcases"
-        libs = TestDiscovery.discover_test_libs(testcases_dir)
+        libs = TestDiscovery.discover_test_libs(testcases_dir, self.app.standard.get())
         
         total_cases = 0
         for lib in libs:
@@ -383,6 +395,10 @@ class TestTab(BaseTab, OutputMixin):
         self.lib_count_label.configure(text=f"{len(libs)} 个库")
         self._log(f"📚 发现 {len(libs)} 个测试库，共 {total_cases} 个用例", 'info')
         self.refresh_compilers()
+
+    def _change_standard(self, event):
+        self.refresh_lists()
+        self.app.editor_tab.refresh_libs(set_default=True)
 
     def _get_zip_dir(self) -> Optional[Path]:
         zip_dir, _ = self._get_zip_dir_and_preferred_zip()
@@ -613,17 +629,15 @@ class TestTab(BaseTab, OutputMixin):
     def _run_all(self):
         """运行所有测试"""
         testcases_dir = self.test_dir / "testcases"
-        libs = TestDiscovery.discover_test_libs(testcases_dir)
+        libs = TestDiscovery.discover_test_libs(testcases_dir, self.app.standard.get())
         
         all_cases = []
         for lib in libs:
             cases = TestDiscovery.discover_in_dir(lib)
             rel = lib.relative_to(testcases_dir)
             for case in cases:
-                if str(rel) == ".":
-                    case.name = case.name
-                else:
-                    case.name = f"{rel}/{case.name}"
+                if rel.parts:
+                    case.name = f"{rel.as_posix()}/{case.name}"
             all_cases.extend(cases)
         
         self._run_tests(all_cases, f"运行所有测试 ({len(all_cases)} 个)")
@@ -768,7 +782,8 @@ class TestTab(BaseTab, OutputMixin):
                             status=result.status.value,
                             message=result.message or "",
                             actual=result.actual_output,
-                            expected=result.expected_output
+                            expected=result.expected_output,
+                            show_whitespace=result.show_whitespace,
                         )
                 
                 elif msg[0] == 'error':

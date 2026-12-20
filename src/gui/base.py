@@ -54,7 +54,7 @@ class OutputMixin:
         self.output_text.config(state=tk.DISABLED)
     
     def _log_failure(self, name: str, status: str, message: str, 
-                     actual: str = None, expected: str = None):
+                     actual: str = None, expected: str = None, show_whitespace: bool = False):
         """美观地输出失败信息
         
         省略规则（仅 GUI）：
@@ -72,8 +72,8 @@ class OutputMixin:
             self._log(f"  原因: {message}", 'fail')
         
         if actual is not None and expected is not None:
-            actual_norm = normalize_output(actual)
-            expected_norm = normalize_output(expected)
+            actual_norm = repr(actual) if show_whitespace else normalize_output(actual)
+            expected_norm = repr(expected) if show_whitespace else normalize_output(expected)
             actual_lines = actual_norm.split('\n')
             expected_lines = expected_norm.split('\n')
             

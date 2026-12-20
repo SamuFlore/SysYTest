@@ -43,11 +43,13 @@ def _print_failure_detail(case_name: str, result: TestResult):
     print(_format_output("FAIL", f"{case_name} - {result.status.value} {result.message}".strip()), flush=True)
     if result.actual_output is not None:
         print("  实际输出:", flush=True)
-        for line in (result.actual_output or "").splitlines():
+        lines = [repr(result.actual_output)] if result.show_whitespace else result.actual_output.splitlines()
+        for line in lines:
             print(f"    {line}", flush=True)
     if result.expected_output is not None:
         print("  期望输出:", flush=True)
-        for line in (result.expected_output or "").splitlines():
+        lines = [repr(result.expected_output)] if result.show_whitespace else result.expected_output.splitlines()
+        for line in lines:
             print(f"    {line}", flush=True)
 
 
@@ -57,6 +59,7 @@ def run_cli(
     show_time: bool = False,
     match: Optional[List[str]] = None,
     compilers: Optional[List[str]] = None,
+    standard: str = "2026",
 ) -> int:
     """命令行模式：编译并运行所有测试，日志输出到控制台"""
     config = get_config()
@@ -119,19 +122,17 @@ def run_cli(
         return 1
 
     testcases_dir = test_dir / "testcases"
-    libs = TestDiscovery.discover_test_libs(testcases_dir)
+    libs = TestDiscovery.discover_test_libs(testcases_dir, standard)
     cases: List = []
     for lib in libs:
         rel = lib.relative_to(testcases_dir)
         for case in TestDiscovery.discover_in_dir(lib):
-            if str(rel) == ".":
-                case.name = case.name
-            else:
-                case.name = f"{rel}/{case.name}"
+            if rel.parts:
+                case.name = f"{rel.as_posix()}/{case.name}"
             cases.append(case)
 
     if match:
-        lowered = [m.lower() for m in match if m]
+        lowered = [m.lower().replace("\\", "/") for m in match if m]
         if lowered:
             cases = [c for c in cases if any(m in c.name.lower() for m in lowered)]
 
@@ -139,7 +140,7 @@ def run_cli(
         print(_format_output("WARN", "未发现测试用例"))
         return 0
     
-    print(_format_output("INFO", f"发现 {len(libs)} 个测试库，共 {len(cases)} 个用例"))
+    print(_format_output("INFO", f"SysY {standard}，发现 {len(libs)} 个测试库，共 {len(cases)} 个用例"))
     print(_format_output("INFO", f"并行线程: {config.parallel.max_workers}"))
     print(_format_output("INFO", f"编译器实例: {len(ok_testers)} 个"))
     
@@ -197,6 +198,12 @@ def main(argv=None):
         help="只运行用例名包含该子串的用例（可重复指定，如 --match agent_regression）",
     )
     parser.add_argument(
+        "--standard",
+        choices=("2026", "2025"),
+        default="2026",
+        help="选择用例文法版本（默认 2026）",
+    )
+    parser.add_argument(
         "--show-cycle",
         action="store_true",
         help="在 PASS 行显示 FinalCycle（若可用）",
@@ -215,12 +222,13 @@ def main(argv=None):
             show_time=args.show_time,
             match=args.match,
             compilers=args.compiler,
+            standard=args.standard,
         )
         sys.exit(exit_code)
 
     print(LOGO)
     from .gui import run_gui  # 延迟导入，避免无头环境下加载 Tk
-    run_gui()
+    run_gui(args.standard)
 
 
 if __name__ == "__main__":

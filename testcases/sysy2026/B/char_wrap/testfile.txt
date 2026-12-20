@@ -1,0 +1,10 @@
+char next(char value) {
+    return value + (char)1;
+}
+
+int main() {
+    char x = next((char)255);
+    char y = (char)0 - (char)1;
+    printf("%d %d %c\n", (int)x, (int)y, next('A'));
+    return 0;
+}

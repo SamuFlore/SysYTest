@@ -1,0 +1,10 @@
+int main() {
+    char code = 'a';
+    switch (code) {
+        case 'a': break;
+        case 'a': break;
+        default: break;
+        default: break;
+    }
+    return 0;
+}
