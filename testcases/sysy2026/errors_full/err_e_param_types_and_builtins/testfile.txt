@@ -1,0 +1,20 @@
+void take_i(int x) { return; }
+void take_c(char x) { return; }
+void take_ia(int a[]) { return; }
+void take_ca(char a[]) { return; }
+int main() {
+    int x = 1;
+    char c = 'a';
+    int ia[2] = {1, 2};
+    char ca[2] = "a";
+    take_i(c);
+    take_c(x);
+    take_i(ia);
+    take_ia(x);
+    take_ia(ca);
+    take_ca(ia);
+    put_int(c);
+    put_char(x);
+    put_string(ia);
+    return 0;
+}

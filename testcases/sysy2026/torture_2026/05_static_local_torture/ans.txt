@@ -1,0 +1,4 @@
+inner: 106 D
+mb: 60 80 110 global=1000
+fib: 55 6765 calls=41
+st_arr: 10 20 0 0 hi

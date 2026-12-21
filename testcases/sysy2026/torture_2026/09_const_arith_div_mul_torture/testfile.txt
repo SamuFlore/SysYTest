@@ -1,0 +1,48 @@
+int test_divs(int x) {
+    int h = 0;
+    h = h + (x / 1) + (x % 1);
+    h = h + (x / (-1)) + (x % (-1));
+    h = h + (x / 2) + (x % 2);
+    h = h + (x / (-2)) + (x % (-2));
+    h = h + (x / 3) + (x % 3);
+    h = h + (x / (-3)) + (x % (-3));
+    h = h + (x / 5) + (x % 5);
+    h = h + (x / (-5)) + (x % (-5));
+    h = h + (x / 7) + (x % 7);
+    h = h + (x / 9) + (x % 9);
+    h = h + (x / 10) + (x % 10);
+    h = h + (x / 16) + (x % 16);
+    h = h + (x / (-16)) + (x % (-16));
+    h = h + (x / 100) + (x % 100);
+    h = h + (x / 1024) + (x % 1024);
+    h = h + (x / 998244353) + (x % 998244353);
+    h = h + (x / 1000000007) + (x % 1000000007);
+    return h;
+}
+
+int test_muls(int x) {
+    int h = 0;
+    h = h + x * 0 + x * 1 + x * (-1);
+    h = h + x * 2 + x * (-2) + x * 3 + x * (-3);
+    h = h + x * 4 + x * 5 + x * 6 + x * 7 + x * 8 + x * 9;
+    h = h + x * 10 + x * 12 + x * 15 + x * 16 + x * 17 + x * 18;
+    h = h + x * 24 + x * 30 + x * 31 + x * 32 + x * 33;
+    h = h + x * 63 + x * 64 + x * 65 + x * 100 + x * 127 + x * 128;
+    h = h + x * (-5) + x * (-7) + x * (-9) + x * (-15) + x * (-16);
+    return h;
+}
+
+int main() {
+    int n = get_int();
+    int i = 0;
+    while (i < n) {
+        int x = get_int();
+        printf("x=%d d=%d m=%d\n", x, test_divs(x), test_muls(x));
+        i = i + 1;
+    }
+    // Dynamic INT_MIN checks (avoiding INT_MIN / -1 UB)
+    int min_val = get_int();
+    printf("min: %d %d %d %d %d %d\n",
+        min_val / 2, min_val % 2, min_val / 3, min_val % 3, min_val / 10, min_val % 10);
+    return 0;
+}

@@ -1,0 +1,40 @@
+int helper_call(int x) {
+    return x * 3 + 1;
+}
+
+int main() {
+    int n = get_int();
+    // 16 live variables across loop & calls + two disjoint swap cycles
+    int v0 = 1, v1 = 2, v2 = 3, v3 = 4;
+    int v4 = 5, v5 = 6, v6 = 7, v7 = 8;
+    int v8 = 9, v9 = 10, v10 = 11, v11 = 12;
+    int v12 = 13, v13 = 14, v14 = 15, v15 = 16;
+
+    int i = 0;
+    while (i < n) {
+        // Cycle 1: 8-way rotation
+        int t = v0;
+        v0 = v1; v1 = v2; v2 = v3; v3 = v4;
+        v4 = v5; v5 = v6; v6 = v7; v7 = t;
+
+        // Cycle 2: 4-way rotation + conditional swap
+        if (i % 2 == 0) {
+            int u = v8;
+            v8 = v9; v9 = v10; v10 = v11; v11 = u;
+            v12 = v12 + v0;
+            v13 = v13 - v1;
+        } else {
+            int u = v11;
+            v11 = v10; v10 = v9; v9 = v8; v8 = u;
+            v13 = v13 + v4;
+        }
+
+        // Cross-call liveness for all 16 vars
+        v14 = v14 + helper_call(v0 + v8);
+        v15 = v15 + v1 + v2 + v3 + v5 + v6 + v7 + v9 + v10 + v11 + v12 + v13;
+        i = i + 1;
+    }
+    printf("%d %d %d %d %d %d %d %d\n", v0, v1, v2, v3, v4, v5, v6, v7);
+    printf("%d %d %d %d %d %d %d %d\n", v8, v9, v10, v11, v12, v13, v14, v15);
+    return 0;
+}

@@ -1,0 +1,11 @@
+int helper() { return 1; }
+int main() {
+    int bad_len['a'];
+    int a[4] = {1, 2, 3, 4};
+    int v = 1;
+    int x = a['a'];
+    int y = v[0];
+    int z = v();
+    int w = helper + 1;
+    return 0;
+}

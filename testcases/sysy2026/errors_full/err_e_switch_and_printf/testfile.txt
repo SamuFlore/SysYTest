@@ -1,0 +1,15 @@
+int main() {
+    int x = 1;
+    char c = 'a';
+    int ia[2] = {1, 2};
+    switch (x) {
+        case 'a': break;
+    }
+    switch (c) {
+        case 1: break;
+    }
+    printf("%d", c);
+    printf("%c", x);
+    printf("%s", ia);
+    return 0;
+}

@@ -1,0 +1,98 @@
+int dyn_tri(int n) {
+    int i = 0;
+    int s = 0;
+    while (i < n) {
+        s = s + i;
+        i = i + 1;
+    }
+    return s;
+}
+
+int dyn_tri_le(int n) {
+    int i = 1;
+    int s = 0;
+    while (i <= n) {
+        s = s + i * 3 + 7;
+        i = i + 1;
+    }
+    return s;
+}
+
+int dyn_down_gt(int n) {
+    int i = n;
+    int s = 10;
+    while (i > 0) {
+        s = s + i;
+        i = i - 1;
+    }
+    return s;
+}
+
+int dyn_ne(int start, int end) {
+    int i = start;
+    int s = 0;
+    while (i != end) {
+        s = s + i * 2 + 1;
+        i = i + 1;
+    }
+    return s;
+}
+
+int const_alternating_and_geom() {
+    int i = 0;
+    int alt = 5;
+    int geo = 3;
+    int last = 99;
+    while (i < 11) {
+        alt = 20 - alt;
+        geo = geo * 2;
+        last = i * 5 + 1;
+        i = i + 1;
+    }
+    return alt + geo + last;
+}
+
+int immediate_boundaries(int x) {
+    int r = 0;
+    if (x < -32769) r = r + 1;
+    if (x <= -32768) r = r + 2;
+    if (x < -32768) r = r + 4;
+    if (x > 32767) r = r + 8;
+    if (x >= 32768) r = r + 16;
+    if (x == 65535) r = r + 32;
+    if (x != 65536) r = r + 64;
+    if (x < 0) r = r + 128;
+    if (x <= 0) r = r + 256;
+    if (x > 0) r = r + 512;
+    if (x >= 0) r = r + 1024;
+    if (-32769 < x) r = r + 2048;
+    if (32767 < x) r = r + 4096;
+    return r;
+}
+
+int hot_large_const(int n) {
+    int i = 0;
+    int acc = 1;
+    while (i < n) {
+        acc = (acc * 3 + 998244353) % 1000000007;
+        i = i + 1;
+    }
+    return acc;
+}
+
+int main() {
+    int n = get_int();
+    printf("tri: %d %d %d %d\n", dyn_tri(n), dyn_tri(0), dyn_tri(-5), dyn_tri(1));
+    printf("le: %d %d %d\n", dyn_tri_le(n), dyn_tri_le(0), dyn_tri_le(1));
+    printf("down: %d %d\n", dyn_down_gt(n), dyn_down_gt(-3));
+    printf("ne: %d %d\n", dyn_ne(5, 5), dyn_ne(-3, n));
+    printf("const: %d\n", const_alternating_and_geom());
+    printf("imm: %d %d %d %d %d\n",
+        immediate_boundaries(-32770),
+        immediate_boundaries(-32768),
+        immediate_boundaries(0),
+        immediate_boundaries(32768),
+        immediate_boundaries(65535));
+    printf("hot: %d\n", hot_large_const(n));
+    return 0;
+}

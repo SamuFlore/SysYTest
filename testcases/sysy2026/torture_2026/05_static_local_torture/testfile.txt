@@ -1,0 +1,56 @@
+int x = 1000;
+
+int multi_block_static(int k) {
+    static int x = 5;
+    static int z;
+    x = x + k;
+    z = z + 1;
+    {
+        static int x = 100;
+        static char tag = 'A';
+        x = x + 2;
+        tag = tag + (char)1;
+        {
+            int x = -1;
+            z = z + x;
+        }
+        if (k == 3) {
+            printf("inner: %d %c\n", x, tag);
+        }
+    }
+    return x * 10 + z;
+}
+
+int fib_memo(int n) {
+    static int memo[25];
+    static int computed[25];
+    static int calls;
+    calls = calls + 1;
+    if (n < 0) {
+        return calls;
+    }
+    if (n <= 1) {
+        return n;
+    }
+    if (computed[n] != 0) {
+        return memo[n];
+    }
+    memo[n] = fib_memo(n - 1) + fib_memo(n - 2);
+    computed[n] = 1;
+    return memo[n];
+}
+
+int main() {
+    static int arr[5] = {10, 20};
+    static char word[6] = "hi";
+    int a = multi_block_static(1);
+    int b = multi_block_static(2);
+    int c = multi_block_static(3);
+    printf("mb: %d %d %d global=%d\n", a, b, c, x);
+    int f10 = fib_memo(10);
+    int f20 = fib_memo(20);
+    int fcalls = fib_memo(-1);
+    printf("fib: %d %d calls=%d\n", f10, f20, fcalls);
+    printf("st_arr: %d %d %d %d %s\n", arr[0], arr[1], arr[2], arr[4], word);
+    return 0;
+}

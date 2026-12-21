@@ -1,0 +1,15 @@
+int f1() {
+}
+int f2(int x) {
+    if (x > 0) {
+        return 1;
+    } else {
+        return 2;
+    }
+}
+char f3() {
+    char c = 'a';
+}
+int main() {
+    int a = 0;
+}

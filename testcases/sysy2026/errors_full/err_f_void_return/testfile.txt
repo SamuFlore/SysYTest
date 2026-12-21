@@ -1,0 +1,12 @@
+void fv1() {
+    return 1;
+}
+void fv2() {
+    return 'a';
+}
+void fv_ok() {
+    return;
+}
+int main() {
+    return 0;
+}

@@ -1,0 +1,17 @@
+int main() {
+    break;
+    continue;
+    switch (1) {
+        case 1:
+            continue;
+            break;
+    }
+    while (0) {
+        switch (1) {
+            case 1:
+                continue;
+                break;
+        }
+    }
+    return 0;
+}

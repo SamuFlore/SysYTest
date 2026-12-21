@@ -1,0 +1,34 @@
+const char C_NL = '\n';
+const char C_TAB = '\t';
+const char C_CR = '\r';
+const char C_NUL = '\0';
+const char C_BS = '\\';
+const char C_SQ = '\'';
+const char C_HI = (char)300;
+const char C_NEG = (char)(-1);
+const int LEN = (int)C_HI - 40;
+const int CA[4] = {(int)'A', (int)C_NL, (int)C_NEG, (int)(char)(255 + 2)};
+const char CB[5] = {(char)65, (char)255, (char)0, (char)128};
+
+int main() {
+    int x = get_int();
+    int y = get_int();
+    char cx = (char)x;
+    char cy = (char)y;
+    int arr[LEN];
+    int i = 0;
+    while (i < LEN) {
+        arr[i] = i * 3 + (int)CB[i % 4];
+        i = i + 1;
+    }
+    printf("esc: %d %d %d %d %d %d\n",
+        (int)C_NL, (int)C_TAB, (int)C_CR, (int)C_NUL, (int)C_BS, (int)C_SQ);
+    printf("const: %d %d %d %d %d %d\n",
+        (int)C_HI, (int)C_NEG, CA[0], CA[1], CA[2], CA[3]);
+    printf("cast: %d %d %d %d\n",
+        (int)cx, (int)cy, (int)(char)(int)(char)(x + y), arr[LEN - 1]);
+    put_char(C_BS);
+    put_char(C_SQ);
+    put_char(C_NL);
+    return 0;
+}

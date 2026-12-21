@@ -1,0 +1,17 @@
+int g = 1;
+const int g = 2;
+int foo(int p, int p) {
+    int p = 3;
+    int x = 1;
+    const char x = 'a';
+    {
+        int x = 9;
+    }
+    return 0;
+}
+int foo() {
+    return 1;
+}
+int main() {
+    return 0;
+}
