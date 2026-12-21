@@ -153,8 +153,16 @@ def discover_zip_compilers(zip_dir: Path, recursive: bool = False) -> List[ZipCo
                     )
                     continue
 
-                lang = str(config.get("programming language", "")).strip().lower() or None
-                obj = str(config.get("object code", "")).strip().lower() or None
+                lang = str(
+                    config.get("programmingLanguage")
+                    or config.get("programming language")
+                    or ""
+                ).strip().lower() or None
+                obj = str(
+                    config.get("objectCode")
+                    or config.get("object code")
+                    or ""
+                ).strip().lower() or None
                 root = str(Path(config_path).parent).replace("\\", "/").rstrip("/")
                 instances.append(
                     ZipCompilerInstance(

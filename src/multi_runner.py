@@ -63,6 +63,7 @@ def test_multi(
     max_workers: int,
     stop_event: Optional[threading.Event] = None,
     callback: Optional[TestCallback] = None,
+    standard: Optional[str] = None,
 ) -> List[Tuple[str, TestCase, TestResult]]:
     """对多个编译器实例运行用例，返回 [(instance_name, case, result), ...]。"""
     if not testers or not cases:
@@ -77,7 +78,13 @@ def test_multi(
         if stop_event and stop_event.is_set():
             return tester.instance_name, case, TestResult(TestStatus.SKIPPED, "已停止")
         worker_id = tester.allocate_worker_id(max_workers=max(1, int(max_workers or 1)))
-        result = tester.test(case.testfile, case.input_file, case.expected_output_file, worker_id)
+        result = tester.test(
+            case.testfile,
+            case.input_file,
+            case.expected_output_file,
+            worker_id,
+            standard=standard,
+        )
         return tester.instance_name, case, result
 
     workers = max(1, int(max_workers or 1))
