@@ -1,0 +1,9 @@
+int main() {
+    if (1 & 2) {
+        ;
+    }
+    while (0 | 0) {
+        break;
+    }
+    return 0;
+}

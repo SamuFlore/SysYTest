@@ -1,0 +1,13 @@
+int f(int x {
+    return x;
+}
+int main( {
+    int a = f(1;
+    int b = (1 + 2;
+    char c = (char a;
+    if (a > 0 { ; }
+    while (a < 0 { ; }
+    switch (a { default: break; }
+    printf("%d", a;
+    return 0;
+}

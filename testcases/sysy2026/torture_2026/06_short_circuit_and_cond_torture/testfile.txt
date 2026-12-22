@@ -1,0 +1,71 @@
+int log_cnt = 0;
+int log_buf[64];
+
+int probe(int id, int ret) {
+    log_buf[log_cnt] = id;
+    log_cnt = log_cnt + 1;
+    return ret;
+}
+
+int main() {
+    int a = get_int();
+    int b = get_int();
+    int arr[4] = {10, 20, 30, 40};
+
+    // Guarded division by zero & OOB array access
+    int safe = 0;
+    if (a != 0 && 100 / a > 5) {
+        safe = safe + 1;
+    }
+    if (a == 0 || 100 / a > 5) {
+        safe = safe + 2;
+    }
+    if (b >= 0 && b < 4 && arr[b] == 30) {
+        safe = safe + 4;
+    }
+    if (b < 0 || b >= 4 || arr[b] == 999) {
+        safe = safe + 8;
+    }
+
+    // Complex nested && and || order verification (no parenthesized Cond in SysY grammar)
+    if (probe(1, 0) && probe(2, 1) || probe(3, 1) && probe(4, 0) || probe(5, 1)) {
+        safe = safe + 16;
+    }
+    if (!probe(6, 0) && probe(7, 1) || probe(8, 1)) {
+        safe = safe + 32;
+    }
+
+    // Chained comparisons (left-associative: (1 < 2) < 2 -> 1 < 2 -> 1; (3 == 3) == 1 -> 1)
+    int chain = 0;
+    if (1 < 2 < 2) chain = chain + 1;
+    if (3 == 3 == 1) chain = chain + 2;
+    if (5 > 2 > 0) chain = chain + 4;
+    if (5 > 2 > 1) chain = chain + 8;
+
+    // Char directly in Cond, !char, and char || char (strictly typed)
+    char cz = (char)0;
+    char cn = (char)200;
+    if (!cz) {
+        if (cn) {
+            chain = chain + 16;
+        }
+    }
+    if (cz || cn) {
+        chain = chain + 32;
+    }
+
+    // While with short-circuit side effect
+    int k = 0;
+    while (k < 3 && probe(10 + k, 1)) {
+        k = k + 1;
+    }
+
+    printf("safe=%d chain=%d log(%d):", safe, chain, log_cnt);
+    int i = 0;
+    while (i < log_cnt) {
+        printf(" %d", log_buf[i]);
+        i = i + 1;
+    }
+    printf("\n");
+    return 0;
+}

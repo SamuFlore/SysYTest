@@ -1,0 +1,11 @@
+const int CI = 1;
+const char CC = 'a';
+const int CA[2] = {1, 2};
+const char CS[3] = "ab";
+int main() {
+    CI = 2;
+    CC = 'b';
+    CA[0] = 3;
+    CS[1] = 'c';
+    return 0;
+}

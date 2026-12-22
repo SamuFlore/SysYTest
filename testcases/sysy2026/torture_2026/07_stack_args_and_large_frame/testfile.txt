@@ -1,0 +1,33 @@
+int sum10(int a0, int a1, int a2, int a3, int a4, int a5, char c6, int a7, int arr[], char s[]) {
+    int base = a0 + a1 * 2 + a2 * 3 + a3 * 4 + a4 * 5 + a5 * 6 + (int)c6 * 7 + a7 * 8;
+    int extra = arr[a0 % 4] + (int)s[a1 % 3];
+    if (a0 <= 0) {
+        return base + extra;
+    }
+    return base + extra + sum10(a0 - 1, a1 + 1, a2, a3, a4 + 1, a5 - 1, c6 + (char)1, a7 + 2, arr, s);
+}
+
+int big_frame_worker(int p0, int p1, int p2, int p3, int p4, int p5) {
+    // 10000 ints = 40000 bytes > 32767 (exceeds signed 16-bit immediate offset!)
+    int big[10000];
+    int tail_scalar = p4 * 17 + p5 * 31;
+    big[0] = p0 + p1;
+    big[4999] = p2 + p3;
+    big[9999] = tail_scalar;
+    int i = 1;
+    while (i < 10) {
+        big[i * 1000] = big[(i - 1) * 1000] + i + p4;
+        i = i + 1;
+    }
+    return big[0] + big[4999] + big[9000] + big[9999] + tail_scalar;
+}
+
+int main() {
+    int n = get_int();
+    int arr[4] = {11, 22, 33, 44};
+    char s[4] = "XYZ";
+    int r1 = sum10(n, 1, 2, 3, 4, 5, (char)254, 7, arr, s);
+    int r2 = big_frame_worker(1, 2, 3, 4, n, n + 3);
+    printf("r1=%d r2=%d\n", r1, r2);
+    return 0;
+}

@@ -2,12 +2,146 @@
 配置模块 - 从YAML文件加载配置
 """
 import os
+import re
 import shlex
 import shutil
-import yaml
+try:
+    import yaml
+except ModuleNotFoundError:
+    yaml = None
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import List, Optional, Sequence
+from typing import Any, List, Optional, Sequence
+
+
+def _strip_yaml_comment(line: str) -> str:
+    in_single = False
+    in_double = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_double:
+            escaped = True
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double:
+            if idx == 0 or line[idx - 1].isspace():
+                return line[:idx]
+    return line
+
+
+def _parse_yaml_scalar(raw: str) -> Any:
+    text = raw.strip()
+    if text in ("", "~", "null", "Null", "NULL"):
+        return None
+    if text in ("true", "True", "TRUE"):
+        return True
+    if text in ("false", "False", "FALSE"):
+        return False
+    if (len(text) >= 2 and text[0] == '"' and text[-1] == '"'):
+        return bytes(text[1:-1], "utf-8").decode("unicode_escape")
+    if (len(text) >= 2 and text[0] == "'" and text[-1] == "'"):
+        return text[1:-1].replace("''", "'")
+    if re.fullmatch(r"[+-]?\d+", text):
+        return int(text)
+    if re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?", text):
+        return float(text)
+    return text
+
+
+def _load_simple_yaml(text: str) -> dict:
+    """无 PyYAML 依赖时的轻量 YAML 子集解析器（覆盖 config.yaml 全部语法）。"""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    root: dict = {}
+    stack: List[tuple[int, Any]] = [(-1, root)]
+    i = 0
+    while i < len(lines):
+        raw_line = lines[i]
+        cleaned = _strip_yaml_comment(raw_line).rstrip()
+        if not cleaned.strip():
+            i += 1
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        stripped = cleaned.lstrip(" ")
+
+        while len(stack) > 1 and indent <= stack[-1][0]:
+            stack.pop()
+        container = stack[-1][1]
+
+        if stripped.startswith("- "):
+            item = _parse_yaml_scalar(stripped[2:])
+            if isinstance(container, list):
+                container.append(item)
+            i += 1
+            continue
+
+        if ":" not in stripped:
+            i += 1
+            continue
+
+        # 支持带引号的键名，如 "Jump/Branch": 1.5
+        if stripped[0] in ('"', "'"):
+            quote = stripped[0]
+            end_q = stripped.find(quote, 1)
+            key = stripped[1:end_q]
+            rest = stripped[end_q + 1:].lstrip()
+            val_raw = rest[1:].strip() if rest.startswith(":") else ""
+        else:
+            key, val_raw = stripped.split(":", 1)
+            key = key.strip()
+            val_raw = val_raw.strip()
+
+        if val_raw in ("|", "|-", ">", ">-"):
+            block_lines: List[str] = []
+            i += 1
+            block_indent: Optional[int] = None
+            while i < len(lines):
+                nxt = lines[i]
+                if not nxt.strip():
+                    block_lines.append("")
+                    i += 1
+                    continue
+                nxt_indent = len(nxt) - len(nxt.lstrip(" "))
+                if nxt_indent <= indent:
+                    break
+                if block_indent is None:
+                    block_indent = nxt_indent
+                block_lines.append(nxt[block_indent:])
+                i += 1
+            while block_lines and block_lines[-1] == "":
+                block_lines.pop()
+            joined = "\n".join(block_lines) + ("\n" if val_raw in ("|", ">") else "")
+            if isinstance(container, dict):
+                container[key] = joined
+            continue
+
+        if val_raw == "":
+            # 预看下一条非空非注释行，决定创建 list 还是 dict
+            j = i + 1
+            next_is_list = False
+            while j < len(lines):
+                probe = _strip_yaml_comment(lines[j]).strip()
+                if not probe:
+                    j += 1
+                    continue
+                next_is_list = probe.startswith("- ")
+                break
+            child: Any = [] if next_is_list else {}
+            if isinstance(container, dict):
+                container[key] = child
+            stack.append((indent, child))
+            i += 1
+            continue
+
+        if isinstance(container, dict):
+            container[key] = _parse_yaml_scalar(val_raw)
+        i += 1
+    return root
 try:
     import tkinter.font as tkfont
 except Exception:
@@ -43,6 +177,7 @@ class ToolsConfig:
     java_options: List[str] = field(default_factory=list)
     clang_path: str = ""
     llvm_runtime: str = "tools/libsysy.ll"
+    libsysy_c: str = "tools/libsysy.c"
     
     def _normalize(self, value) -> str:
         if value is None:
@@ -164,9 +299,9 @@ class Config:
             return cls._create_default()
         
         try:
-            with open(config_path, 'r', encoding='utf-8') as f:
-                data = yaml.safe_load(f)
-            return cls._from_dict(data)
+            text = config_path.read_text(encoding='utf-8')
+            data = yaml.safe_load(text) if yaml is not None else _load_simple_yaml(text)
+            return cls._from_dict(data or {})
         except Exception as e:
             print(f"加载配置文件失败: {e}，使用默认配置")
             return cls._create_default()
@@ -222,6 +357,7 @@ class Config:
             java_options=java_options,
             clang_path=tools_data.get('clang_path', ''),
             llvm_runtime=tools_data.get('llvm_runtime', 'tools/libsysy.ll'),
+            libsysy_c=tools_data.get('libsysy_c', 'tools/libsysy.c'),
         )
         
         return cls(

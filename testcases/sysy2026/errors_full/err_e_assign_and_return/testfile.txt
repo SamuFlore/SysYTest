@@ -1,0 +1,15 @@
+int fi() {
+    return 'a';
+}
+char fc() {
+    return 1;
+}
+int main() {
+    int a = 0;
+    char c = 'x';
+    int arr[2] = {1, 2};
+    a = c;
+    c = a;
+    arr = arr;
+    return 0;
+}

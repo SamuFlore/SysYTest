@@ -1,0 +1,91 @@
+int classify(int x) {
+    switch (x) {
+        case 0:
+            return 100;
+        case 1:
+        case 2:
+            return 200;
+        default:
+            return 300 + x;
+    }
+    return -1;
+}
+
+int default_first(int x) {
+    int acc = 0;
+    switch (x) {
+        default:
+            acc = acc + 1000;
+        case 1:
+            acc = acc + 10;
+        case 2:
+            acc = acc + 20;
+            break;
+        case 3:
+            acc = acc + 30;
+    }
+    return acc;
+}
+
+int char_switch(char c) {
+    int v = 0;
+    switch (c) {
+        case 'a':
+            v = v + 1;
+        case 'b':
+            v = v + 2;
+            break;
+        case '\n':
+            v = 99;
+            break;
+        case '\'':
+            v = 77;
+            break;
+        default:
+            v = -1;
+    }
+    return v;
+}
+
+int main() {
+    int n = get_int();
+    int i = 0;
+    int total = 0;
+
+    // empty switch
+    switch (n) {
+    }
+
+    // switch inside while with continue & break & nested switch
+    while (i < n) {
+        i = i + 1;
+        switch (i % 5) {
+            case 0:
+                continue;
+            case 1:
+                switch (i % 2) {
+                    case 0:
+                        total = total + 100;
+                        break;
+                    case 1:
+                        total = total + 1;
+                }
+                break;
+            case 2:
+                total = total + 2;
+            case 3:
+                total = total + 3;
+                break;
+            default:
+                total = total + 40;
+        }
+        total = total + 1000;
+    }
+
+    printf("loop: %d\n", total);
+    printf("cls: %d %d %d %d\n", classify(0), classify(1), classify(2), classify(9));
+    printf("df: %d %d %d %d\n", default_first(99), default_first(1), default_first(2), default_first(3));
+    printf("cs: %d %d %d %d %d\n",
+        char_switch('a'), char_switch('b'), char_switch('\n'), char_switch('\''), char_switch('z'));
+    return 0;
+}

@@ -1,0 +1,51 @@
+const int RO_INT[6] = {10, 20, 30, 40, 50, 60};
+const char RO_CHAR[6] = "hello";
+int g_arr[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+int g_scalar = 42;
+int g_dead[4];
+
+int alias_mutate(int a[], int b[], int n) {
+    int s = 0;
+    int i = 0;
+    while (i < n) {
+        int before = b[i];
+        a[i] = a[i] + 10;
+        int after = b[i];
+        s = s + before + after;
+        i = i + 1;
+    }
+    return s;
+}
+
+int alias_global(int p[], int idx) {
+    int x = g_arr[idx];
+    p[idx] = p[idx] * 3;
+    int y = g_arr[idx];
+    return x + y;
+}
+
+int main() {
+    int k = get_int();
+    int loc_dead[4];
+    loc_dead[0] = k + 1;
+    loc_dead[1] = k + 2;
+    g_dead[0] = k + 3;
+
+    // Same array passed to both parameters -> MUST alias!
+    int s1 = alias_mutate(g_arr, g_arr, 5);
+    // Global passed as parameter -> MUST alias with g_arr!
+    int s2 = alias_global(g_arr, k % 8);
+
+    // Read-only global array constant & dynamic index reads
+    int s3 = RO_INT[0] + RO_INT[5] + RO_INT[k % 6] + (int)RO_CHAR[1] + (int)RO_CHAR[k % 5];
+
+    // Global scalar only touched in main (tests Global2Local)
+    int i = 0;
+    while (i < k) {
+        g_scalar = g_scalar + i;
+        i = i + 1;
+    }
+
+    printf("%d %d %d %d %d\n", s1, s2, s3, g_scalar, g_arr[k % 8]);
+    return 0;
+}

@@ -1,0 +1,9 @@
+const int CA[2 = {1, 2};
+int a[3;
+void f(int p[) {
+    return;
+}
+int main() {
+    int x = a[0;
+    return 0;
+}

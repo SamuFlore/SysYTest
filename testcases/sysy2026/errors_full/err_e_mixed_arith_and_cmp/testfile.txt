@@ -1,0 +1,11 @@
+int main() {
+    int a = 1;
+    char c = 'a';
+    int arr[3] = {1, 2, 3};
+    int r1 = a + c;
+    int r2 = c * a;
+    if (a < c) { ; }
+    if (c == a) { ; }
+    int r3 = a + arr;
+    return 0;
+}

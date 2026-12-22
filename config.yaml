@@ -3,16 +3,17 @@
 # zip_dir：编译器源码压缩包目录（相对于本项目工作区根目录）
 compiler_project_dir: "zips/"
 
-# Mars模拟器文件名
-mars_jar: "tools/Mars.jar"
+# Mars模拟器文件名（2026 课程定制版 MARS 4.6）
+mars_jar: "tools/mars-2026-BUAA.jar"
 
 # 工具路径配置 (留空则使用环境变量PATH中的)
 tools:
-  jdk_home: ""       # JDK安装目录，如 "C:/Program Files/Java/jdk-17"
+  jdk_home: ""       # JDK17安装目录，如 "/usr/lib/jvm/java-17-openjdk"
   gcc_path: ""       # gcc/g++可执行文件路径
-  cmake_path: "C:/Program Files/CMake/bin/cmake.exe"     # Cmake 安装路径，如 "C:/Program Files/CMake/bin/cmake.exe"
+  cmake_path: ""     # CMake 安装路径，留空使用 PATH 中的 cmake
   clang_path: ""     # 留空使用 PATH 中的 clang
   llvm_runtime: "tools/libsysy.ll"  # 课程 libsysy.zip 中的 LLVM 运行时
+  libsysy_c: "tools/libsysy.c"      # 课程 libsysy.c（用于 2026 C 对拍）
   # JVM 参数（用于运行 Compiler.jar / Mars.jar），可按机器资源调整。
   # 说明：评测会启动大量短生命周期 JVM；限制其线程数/GC 可显著提升并发吞吐。
   java_options:
@@ -38,12 +39,16 @@ timeout:
 parallel:
   max_workers: 24
 
-# MIPS 指令周期权重 (用于计算加权 cycle)
+# MIPS 指令周期权重 (2026 竞速排序官方权重)
 instruction_weights:
-  Division: 15
-  Multiply: 5
-  "Jump/Branch": 2
-  Memory: 3
+  Divide: 18
+  Division: 18
+  Multiply: 3
+  Jump: 1.5
+  Branch: 1.5
+  "Jump/Branch": 1.5
+  Memory: 2
+  Other: 1
   Others: 1
 
 # C语言头文件 (用于g++编译)

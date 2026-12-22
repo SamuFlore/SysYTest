@@ -1,0 +1,56 @@
+char add_c(char a, char b) { return a + b; }
+char sub_c(char a, char b) { return a - b; }
+char mul_c(char a, char b) { return a * b; }
+char div_c(char a, char b) { return a / b; }
+char rem_c(char a, char b) { return a % b; }
+char neg_c(char a) { return -a; }
+
+int cmp_summary(char a, char b) {
+    int r = 0;
+    if (a < b) r = r + 1;
+    if (a <= b) r = r + 2;
+    if (a > b) r = r + 4;
+    if (a >= b) r = r + 8;
+    if (a == b) r = r + 16;
+    if (a != b) r = r + 32;
+    return r;
+}
+
+int main() {
+    int i1 = get_int();
+    int i2 = get_int();
+    int i3 = get_int();
+    char a = (char)i1;
+    char b = (char)i2;
+    char c = (char)i3;
+
+    printf("wrap: %d %d %d %d\n",
+        (int)add_c(a, b),
+        (int)sub_c(b, a),
+        (int)mul_c(a, c),
+        (int)neg_c(b));
+
+    printf("udiv: %d %d %d %d\n",
+        (int)div_c(a, c),
+        (int)rem_c(a, c),
+        (int)div_c((char)255, (char)2),
+        (int)rem_c((char)255, (char)10));
+
+    printf("ucmp: %d %d %d %d\n",
+        cmp_summary(a, b),
+        cmp_summary((char)128, (char)127),
+        cmp_summary((char)255, (char)0),
+        cmp_summary(c, c));
+
+    // Loop with unsigned char wrap-around
+    char k = (char)250;
+    int sum = 0;
+    int steps = 0;
+    while (steps < 12) {
+        sum = sum + (int)k;
+        k = k + (char)1;
+        steps = steps + 1;
+    }
+    printf("loop_wrap: %d %d\n", sum, (int)k);
+    return 0;
+}

@@ -25,7 +25,7 @@ class TestResult:
     actual_output: Optional[str] = None
     expected_output: Optional[str] = None
     compile_time_ms: Optional[int] = None
-    cycle: Optional[int] = None
+    cycle: Optional[float] = None
     cycle_breakdown: Optional[str] = None
     show_whitespace: bool = False
     

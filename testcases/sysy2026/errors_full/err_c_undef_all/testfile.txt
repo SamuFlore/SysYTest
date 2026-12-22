@@ -1,0 +1,6 @@
+int main() {
+    int a = undef_var;
+    undef_arr[0] = 1;
+    a = undef_func(1, 2);
+    return 0;
+}

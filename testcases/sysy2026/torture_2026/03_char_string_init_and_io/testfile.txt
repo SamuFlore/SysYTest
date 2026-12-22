@@ -1,0 +1,60 @@
+const char G_PAD[8] = "hi\n";
+const char G_TRUNC[3] = "ABCDE";
+char g_mut[6] = "ab";
+char g_zero[4];
+
+void dump_bytes(char s[], int n) {
+    int i = 0;
+    while (i < n) {
+        printf("%d", (int)s[i]);
+        if (i + 1 < n) {
+            printf(",");
+        }
+        i = i + 1;
+    }
+    printf("\n");
+    return;
+}
+
+int main() {
+    char loc_pad[6] = "ok";
+    char loc_trunc[2] = "XYZ";
+    char guard[4] = "999";
+    char loc_arr[5] = {'p', 'q'};
+    static char st_str[5] = "st";
+    static char st_zero[3];
+
+    put_string(loc_pad);
+    put_char('\n');
+    put_string(g_mut);
+    put_char('\n');
+    put_string(st_str);
+    put_char('\n');
+
+    dump_bytes(loc_trunc, 2);
+    dump_bytes(guard, 4);
+    dump_bytes(loc_arr, 5);
+    dump_bytes(g_zero, 4);
+    dump_bytes(st_zero, 3);
+    printf("g_const: %d %d %d %d %d\n",
+        (int)G_PAD[2], (int)G_PAD[3], (int)G_TRUNC[0], (int)G_TRUNC[1], (int)G_TRUNC[2]);
+
+    char c1 = get_char();
+    char c2 = get_char();
+    printf("gc: %d %d\n", (int)c1, (int)c2);
+
+    char buf1[10] = "zzzzzzzzz";
+    get_string(buf1, 10);
+    put_string(buf1);
+
+    char buf2[4] = "QQQ";
+    get_string(buf2, 4);
+    dump_bytes(buf2, 4);
+
+    // max_len <= 0 must not touch buffer
+    char buf3[4] = "ABC";
+    get_string(buf3, 0);
+    get_string(buf3, -5);
+    printf("unchanged: %s\n", buf3);
+    return 0;
+}

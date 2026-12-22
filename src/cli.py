@@ -2,7 +2,9 @@
 命令行接口模块
 """
 import argparse
+import json
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import List, Optional
@@ -60,13 +62,22 @@ def run_cli(
     match: Optional[List[str]] = None,
     compilers: Optional[List[str]] = None,
     standard: str = "2026",
+    quiet: bool = False,
+    max_workers: Optional[int] = None,
+    fail_fast: bool = False,
+    json_report: Optional[Path] = None,
+    jdk_home: Optional[str] = None,
 ) -> int:
     """命令行模式：编译并运行所有测试，日志输出到控制台"""
     config = get_config()
+    if jdk_home:
+        config.tools.jdk_home = jdk_home
+    workers = max(1, int(max_workers)) if max_workers else config.parallel.max_workers
     test_dir = Path(__file__).parent.parent.resolve()
     project_path = Path(project).resolve()
 
-    print(LOGO)
+    if not quiet:
+        print(LOGO)
     print(_format_output("INFO", f"使用路径: {project_path}"))
 
     if not project_path.exists():
@@ -110,7 +121,7 @@ def run_cli(
         lang = t.get_compiler_language().upper()
         print(_format_output("INFO", f"编译器实例: {t.instance_name} ({lang})"))
 
-    compile_results = compile_testers(testers, max_workers=config.parallel.max_workers)
+    compile_results = compile_testers(testers, max_workers=workers)
     ok_testers: List[CompilerTester] = []
     for t in testers:
         ok, msg = compile_results.get(t.instance_name, (False, "编译失败"))
@@ -141,41 +152,82 @@ def run_cli(
         return 0
     
     print(_format_output("INFO", f"SysY {standard}，发现 {len(libs)} 个测试库，共 {len(cases)} 个用例"))
-    print(_format_output("INFO", f"并行线程: {config.parallel.max_workers}"))
+    print(_format_output("INFO", f"并行线程: {workers}"))
     print(_format_output("INFO", f"编译器实例: {len(ok_testers)} 个"))
     
     passed = 0
     failed = 0
     total = len(cases) * len(ok_testers)
     per_compiler = {t.instance_name: [0, 0] for t in ok_testers}  # passed, failed
+    stop_event = threading.Event()
+    report_items = []
     
     def on_result(tester: CompilerTester, case, result, completed, total_tasks):
         nonlocal passed, failed
+        report_items.append({
+            "compiler": tester.instance_name,
+            "case": case.name,
+            "status": result.status.name,
+            "passed": result.passed,
+            "message": result.message,
+            "compile_time_ms": result.compile_time_ms,
+            "cycle": result.cycle,
+            "cycle_breakdown": result.cycle_breakdown,
+        })
         if result.passed:
             passed += 1
             per_compiler[tester.instance_name][0] += 1
-            extra_parts = []
-            if show_time and result.compile_time_ms is not None:
-                extra_parts.append(f"compile={result.compile_time_ms}ms")
-            if show_cycle and result.cycle is not None:
-                extra_parts.append(f"cycle={result.cycle}")
-            suffix = f" ({', '.join(extra_parts)})" if extra_parts else ""
-            print(_format_output("PASS", f"[{tester.instance_name}] {case.name}{suffix}"), flush=True)
+            if not quiet:
+                extra_parts = []
+                if show_time and result.compile_time_ms is not None:
+                    extra_parts.append(f"compile={result.compile_time_ms}ms")
+                if show_cycle and result.cycle is not None:
+                    extra_parts.append(f"cycle={result.cycle:.1f}")
+                suffix = f" ({', '.join(extra_parts)})" if extra_parts else ""
+                print(_format_output("PASS", f"[{tester.instance_name}] {case.name}{suffix}"), flush=True)
         else:
             failed += 1
             per_compiler[tester.instance_name][1] += 1
             _print_failure_detail(f"[{tester.instance_name}] {case.name}", result)
-        progress = completed / total_tasks * 100 if total_tasks else 100.0
-        print(_format_output("INFO", f"进度: {passed + failed}/{total} ({progress:.1f}%)"), flush=True)
+            if fail_fast:
+                stop_event.set()
+        if not quiet or completed == total_tasks or completed % 100 == 0:
+            progress = completed / total_tasks * 100 if total_tasks else 100.0
+            print(_format_output("INFO", f"进度: {passed + failed}/{total} ({progress:.1f}%, FAIL={failed})"), flush=True)
     
     run_started = time.perf_counter()
-    test_multi(ok_testers, cases, max_workers=config.parallel.max_workers, callback=on_result)
+    test_multi(
+        ok_testers,
+        cases,
+        max_workers=workers,
+        stop_event=stop_event,
+        callback=on_result,
+        standard=standard,
+    )
     run_elapsed = time.perf_counter() - run_started
     print(_format_output("INFO", f"总运行时长: {format_duration(run_elapsed)}"), flush=True)
     
     print(_format_output("INFO", f"完成: {passed} 通过, {failed} 失败, 共 {total}"))
     for name, (p, f) in per_compiler.items():
         print(_format_output("INFO", f"  - {name}: {p} 通过, {f} 失败"), flush=True)
+    if json_report:
+        json_report.parent.mkdir(parents=True, exist_ok=True)
+        json_report.write_text(
+            json.dumps(
+                {
+                    "standard": standard,
+                    "total": total,
+                    "passed": passed,
+                    "failed": failed,
+                    "elapsed_s": round(run_elapsed, 3),
+                    "items": report_items,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        print(_format_output("INFO", f"JSON 报告已写入: {json_report}"), flush=True)
     return 0 if failed == 0 else 1
 
 
@@ -213,6 +265,34 @@ def main(argv=None):
         action="store_true",
         help="在 PASS 行显示编译耗时（ms）",
     )
+    parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="仅输出失败用例和每 100 题进度，适合大规模压测",
+    )
+    parser.add_argument(
+        "--max-workers",
+        type=int,
+        default=None,
+        help="覆盖 config.yaml 中的并行线程数",
+    )
+    parser.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="出现首个失败用例后尽早停止提交新任务",
+    )
+    parser.add_argument(
+        "--json-report",
+        type=Path,
+        default=None,
+        help="将完整评测结果导出为 JSON 文件",
+    )
+    parser.add_argument(
+        "--jdk-home",
+        type=str,
+        default=None,
+        help="临时指定 JDK 17 安装目录（覆盖 config.yaml 的 tools.jdk_home）",
+    )
     args = parser.parse_args(argv)
 
     if args.project:
@@ -223,6 +303,11 @@ def main(argv=None):
             match=args.match,
             compilers=args.compiler,
             standard=args.standard,
+            quiet=args.quiet,
+            max_workers=args.max_workers,
+            fail_fast=args.fail_fast,
+            json_report=args.json_report,
+            jdk_home=args.jdk_home,
         )
         sys.exit(exit_code)
 

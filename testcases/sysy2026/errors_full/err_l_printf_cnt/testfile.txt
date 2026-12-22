@@ -1,0 +1,8 @@
+int main() {
+    int a = 1;
+    printf("no arg", a);
+    printf("%d %d", a);
+    printf("%d", a, a);
+    printf("%d %c %s", a, 'x');
+    return 0;
+}

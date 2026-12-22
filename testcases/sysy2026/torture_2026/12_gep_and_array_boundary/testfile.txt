@@ -1,0 +1,20 @@
+int big_g[10000];
+char big_c[40000];
+
+int main() {
+    int seed = get_int();
+    big_g[0] = seed;
+    big_g[8191] = seed + 1;   // offset 32764 (fits signed 16-bit)
+    big_g[8192] = seed + 2;   // offset 32768 (overflows signed 16-bit!)
+    big_g[9999] = seed + 3;
+
+    big_c[0] = (char)seed;
+    big_c[32767] = (char)(seed + 10);
+    big_c[32768] = (char)(seed + 20);
+    big_c[39999] = (char)(seed + 30);
+
+    int sum = big_g[0] + big_g[8191] + big_g[8192] + big_g[9999];
+    int csum = (int)big_c[0] + (int)big_c[32767] + (int)big_c[32768] + (int)big_c[39999];
+    printf("%d %d\n", sum, csum);
+    return 0;
+}

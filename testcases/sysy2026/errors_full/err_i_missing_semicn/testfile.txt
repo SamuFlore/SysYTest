@@ -1,0 +1,11 @@
+const int A = 1
+int b = 2
+int main() {
+    b = 3
+    printf("hi")
+    while (1) {
+        continue
+        break
+    }
+    return 0
+}

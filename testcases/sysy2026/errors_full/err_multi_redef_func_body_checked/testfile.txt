@@ -1,0 +1,11 @@
+int dup() {
+    return 0;
+}
+int dup() {
+    const int k = 1;
+    k = 2;
+    return 0;
+}
+int main() {
+    return 0;
+}

@@ -6,6 +6,7 @@ import shutil
 import json
 import os
 import hashlib
+import zipfile
 from pathlib import Path
 from typing import Optional, Tuple, List
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -60,6 +61,7 @@ class CompilerTester:
         if not mars_path.is_absolute():
             mars_path = (self.test_dir / mars_path).resolve()
         self.mars_jar = mars_path
+        self.is_mars_2026 = self._detect_mars_2026(self.mars_jar)
         
         # 编译器配置和可执行文件路径
         self.compiler_config = self._load_compiler_config()
@@ -108,8 +110,20 @@ class CompilerTester:
         """为当前线程分配 worker_id（用于多编译器/全局线程池场景）。"""
         return self._get_thread_worker_id(max_workers)
     
+    @staticmethod
+    def _detect_mars_2026(mars_jar: Path) -> bool:
+        """检测是否为 2026 课程定制版 MARS 4.6（支持 --no-copyright 与 JSON 统计）。"""
+        if not mars_jar.is_file():
+            return False
+        try:
+            with zipfile.ZipFile(mars_jar, "r") as zf:
+                manifest = zf.read("META-INF/MANIFEST.MF").decode("utf-8", errors="replace")
+                return "io.github.dpetersanderson.mars.Mars" in manifest
+        except Exception:
+            return False
+
     def _load_compiler_config(self) -> CompilerConfig:
-        """从编译器项目读取config.json"""
+        """从编译器项目读取config.json（兼容 2026 camelCase 与 2025 空格键名）。"""
         config_path = self.project_dir / "src" / "config.json"
         if not config_path.exists():
             # 尝试项目根目录
@@ -119,8 +133,16 @@ class CompilerTester:
             try:
                 with open(config_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                lang = data.get("programming language", "java").lower()
-                obj_code = data.get("object code", "mips").strip().lower()
+                lang = str(
+                    data.get("programmingLanguage")
+                    or data.get("programming language")
+                    or "java"
+                ).strip().lower()
+                obj_code = str(
+                    data.get("objectCode")
+                    or data.get("object code")
+                    or "mips"
+                ).strip().lower()
                 if obj_code in ("llvm ir", "llvm_ir", "llvm-ir"):
                     obj_code = "llvm"
                 return CompilerConfig(language=lang, object_code=obj_code)
@@ -181,15 +203,22 @@ class CompilerTester:
         if not java_files:
             return False, "找不到Java源文件"
         
-        # 创建临时编译目录
+        # 创建临时编译目录（清空旧 class 避免残留）
         build_dir = self.work_dir / "build"
+        if build_dir.exists():
+            shutil.rmtree(build_dir, ignore_errors=True)
         build_dir.mkdir(parents=True, exist_ok=True)
         
         tools = self.config.tools
         
         try:
-            # 1. 编译 Java 文件
-            cmd = [tools.get_javac(), "-encoding", "UTF-8", "-d", str(build_dir)] + [str(f) for f in java_files]
+            # 1. 编译 Java 文件（严格检查 Java 17 语法兼容性）
+            cmd = [
+                tools.get_javac(),
+                "--release", "17",
+                "-encoding", "UTF-8",
+                "-d", str(build_dir),
+            ] + [str(f) for f in sorted(java_files)]
             result = subprocess.run(
                 cmd, capture_output=True, text=True, errors="replace",
                 timeout=self.config.timeout.java_compile
@@ -545,11 +574,25 @@ class CompilerTester:
         except Exception as e:
             return False, str(e)
 
-    def _read_instruction_statistics(self, worker_dir: Path) -> Tuple[Optional[int], Optional[str]]:
-        """读取 Mars 输出的 InstructionStatistics.txt 并计算加权 cycle（若存在）。
-        
-        权重从 config.yaml 的 instruction_weights 读取，可自定义。
-        """
+    def _read_instruction_statistics(self, worker_dir: Path) -> Tuple[Optional[float], Optional[str]]:
+        """读取 MARS 2026 statistics.json 或旧版 InstructionStatistics.txt 并计算加权 cycle。"""
+        json_stats_path = worker_dir / "statistics.json"
+        if json_stats_path.is_file():
+            try:
+                data = json.loads(read_file_safe(json_stats_path))
+                final_cycles = data.get("finalCycles")
+                items = data.get("items") or {}
+                parts = []
+                for key in ("Divide", "Multiply", "Jump", "Branch", "Memory", "Other"):
+                    if key in items and isinstance(items[key], dict):
+                        cnt = items[key].get("instructionCount")
+                        if cnt is not None:
+                            parts.append(f"{key}={cnt}")
+                breakdown = ", ".join(parts) if parts else None
+                return (float(final_cycles) if final_cycles is not None else None), breakdown
+            except Exception:
+                pass
+
         stats_path = worker_dir / "InstructionStatistics.txt"
         if not stats_path.exists():
             return None, None
@@ -573,7 +616,7 @@ class CompilerTester:
         # 从配置读取权重
         weights = self.config.instruction_weights
         
-        final_cycle = 0
+        final_cycle = 0.0
         for name, count in counts.items():
             weight = weights.get(name)
             if weight is None:
@@ -589,14 +632,28 @@ class CompilerTester:
                 parts.append(f"{key}={counts[key]}")
         breakdown = ", ".join(parts) if parts else None
 
-        return int(final_cycle), breakdown
+        return final_cycle, breakdown
      
     def _run_mars(
         self, input_file: Optional[Path], worker_dir: Path, exact_output: bool = False
     ) -> Tuple[Optional[str], str]:
-        """运行Mars模拟器"""
+        """运行Mars模拟器（自动适配 2026 BUAA MARS 4.6 与 2025 旧版 Mars.jar）"""
         mips_path = worker_dir / "mips.txt"
         tools = self.config.tools
+        if self.is_mars_2026:
+            cmd = [
+                tools.get_java(),
+                *tools.get_java_options(),
+                "-jar", str(self.mars_jar),
+                "--no-copyright",
+                "--messages-to-stderr",
+                "--assemble-error-exit-code=1",
+                "--simulate-error-exit-code=2",
+                "--instruction-statistics=statistics.json",
+                str(mips_path),
+            ]
+            return self._run_target(cmd, input_file, worker_dir, self.config.timeout.mars, "Mars2026")
+
         cmd = [tools.get_java()] + tools.get_java_options() + ["-jar", str(self.mars_jar), "nc", str(mips_path)]
         if exact_output:
             cmd[-1:-1] = ["me", "ae1", "se1"]
@@ -670,57 +727,76 @@ class CompilerTester:
             return None, f"{label} 退出码 {result.returncode}:\n{stderr or stdout}"
         return stdout, ""
     
-    def _run_gcc(self, source_file: Path, input_file: Optional[Path], worker_dir: Path) -> Tuple[Optional[str], str]:
-        """使用g++编译运行获取期望结果"""
+    def _run_gcc(
+        self, source_file: Path, input_file: Optional[Path], worker_dir: Path, standard: str = "2025"
+    ) -> Tuple[Optional[str], str]:
+        """使用 gcc/g++ 编译运行获取期望结果（2026 模式自动链接 libsysy.c，使用 unsigned char）。"""
         tmp_src = worker_dir / "tmp_test.c"
-        tmp_exe = worker_dir / "tmp_test.exe"
+        tmp_exe = worker_dir / ("tmp_test.exe" if os.name == "nt" else "tmp_test_bin")
         
         source_code = read_file_safe(source_file)
-        full_code = self.config.c_header + source_code
-        
         tools = self.config.tools
-        gcc = tools.get_gcc()
         
         try:
-            with open(tmp_src, "w", encoding="utf-8", newline="\n") as f:
-                f.write(full_code)
+            if standard == "2026":
+                libsysy_c = Path(tools.libsysy_c or "tools/libsysy.c")
+                if not libsysy_c.is_absolute():
+                    libsysy_c = (self.test_dir / libsysy_c).resolve()
+                if not libsysy_c.is_file():
+                    return None, f"找不到 2026 运行时库: {libsysy_c}"
+                libsysy_obj = self.work_dir / "libsysy_2026.o"
+                if not libsysy_obj.is_file():
+                    lib_res = subprocess.run(
+                        ["gcc", "-x", "c", "-std=c11", "-funsigned-char", "-c",
+                         f"-I{libsysy_c.parent}", str(libsysy_c), "-o", str(libsysy_obj)],
+                        capture_output=True, text=True, errors="replace",
+                        timeout=self.config.timeout.gcc_compile,
+                    )
+                    if lib_res.returncode != 0:
+                        return None, f"libsysy.c 编译失败:\n{lib_res.stderr or lib_res.stdout}"
+                # 使用 g++ 兼容 SysY 的 const int 数组长度与 {} 空初始化，同时链接官方 C 版 libsysy.o
+                tmp_cpp = worker_dir / "tmp_test.cpp"
+                full_code = 'extern "C" {\n#include "libsysy.h"\n}\n' + source_code
+                with open(tmp_cpp, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(full_code)
+                compile_cmd = [
+                    tools.get_gcc(), "-std=c++17", "-funsigned-char", "-fno-operator-names",
+                    "-fpermissive", "-Wno-narrowing", f"-I{libsysy_c.parent}",
+                    str(tmp_cpp), str(libsysy_obj), "-o", str(tmp_exe),
+                ]
+                tmp_src = tmp_cpp
+            else:
+                full_code = self.config.c_header + source_code
+                with open(tmp_src, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(full_code)
+                compile_cmd = [tools.get_gcc(), str(tmp_src), "-o", str(tmp_exe)]
             
-            # 编译
             compile_result = subprocess.run(
-                [gcc, str(tmp_src), "-o", str(tmp_exe)],
+                compile_cmd,
                 capture_output=True, text=True, errors="replace",
                 timeout=self.config.timeout.gcc_compile
             )
             
             if compile_result.returncode != 0:
                 error_msg = compile_result.stderr or compile_result.stdout or "(无错误信息)"
-                return None, f"g++编译失败:\n{error_msg}"
+                return None, f"C参考编译失败:\n{error_msg}"
             
-            # 运行
-            input_data = ""
-            if input_file and input_file.exists():
-                input_data = read_file_safe(input_file)
-            
-            run_result = subprocess.run(
-                [str(tmp_exe)], input=input_data, capture_output=True, text=True, errors="replace",
-                timeout=self.config.timeout.gcc_run
+            return self._run_target(
+                [str(tmp_exe)], input_file, worker_dir, self.config.timeout.gcc_run, "GCC 参考程序"
             )
             
-            return run_result.stdout, ""
-            
         except subprocess.TimeoutExpired:
-            return None, "g++执行超时"
-        except FileNotFoundError:
-            return None, f"找不到{gcc}，请确保已安装或在config.yaml中配置路径"
+            return None, "gcc编译超时"
+        except FileNotFoundError as e:
+            return None, f"找不到 {e.filename}，请确保已安装或在config.yaml中配置路径"
         except Exception as e:
             return None, str(e)
         finally:
-            # 清理临时文件
             for f in [tmp_src, tmp_exe]:
                 if f.exists():
                     try:
                         f.unlink()
-                    except:
+                    except Exception:
                         pass
 
     def is_compiler_ready(self) -> bool:
@@ -763,9 +839,6 @@ class CompilerTester:
         error_answer = testfile.with_name("error.txt")
         diagnostics_only = error_answer.is_file()
         compile_only = self._is_compile_only_case(testfile)
-        if exact_output and not (diagnostics_only or compile_only):
-            if not expected_output_file or not expected_output_file.is_file():
-                return TestResult(TestStatus.SKIPPED, "2026 运行用例缺少 ans.txt")
 
         worker_dir = self._get_worker_dir(worker_id)
         
@@ -783,9 +856,10 @@ class CompilerTester:
             return TestResult(TestStatus.PASSED, "compile-only", compile_time_ms=compile_time_ms)
 
         # 清理旧的统计文件，避免误读上一次结果
-        stats_path = worker_dir / "InstructionStatistics.txt"
-        if stats_path.exists():
-            stats_path.unlink()
+        for stats_name in ("InstructionStatistics.txt", "statistics.json"):
+            stats_path = worker_dir / stats_name
+            if stats_path.exists():
+                stats_path.unlink()
         
         # 2. 运行目标程序
         if self.compiler_config.object_code == "llvm":
@@ -815,7 +889,7 @@ class CompilerTester:
             else:
                 expected_out = read_file_safe(expected_output_file)
         else:
-            expected_out, expected_err = self._run_gcc(testfile, input_file, worker_dir)
+            expected_out, expected_err = self._run_gcc(testfile, input_file, worker_dir, standard=standard)
 
         if expected_out is None:
             return TestResult(
